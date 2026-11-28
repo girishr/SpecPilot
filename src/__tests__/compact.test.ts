@@ -85,7 +85,7 @@ describe('compactCommand()', () => {
   test('repository text is printed through terminalText', async () => {
     writeFileSync(specs('development', 'context.md'), CONTEXT.replace('General note', 'General\x1b]0;x\x07 note'));
     await run();
-    expect(text()).not.toMatch(/\x1b/);
+    expect(text()).not.toContain('\x1b');
     expect(text()).toMatch(/General\]0;x note/);
   });
 
@@ -314,7 +314,7 @@ describe('compactCommand() and requirements.md (BL-203)', () => {
     expect(text()).toMatch(new RegExp(`REQ-002\\.A\\.8\\s+${Buffer.byteLength(LONG)} → \\d+ bytes`));
     expect(text()).toContain('    dropped: `40 until BL-123`');
     expect(text()).toMatch(/Would rewrite 1 requirements \(0\.1 KB shorter\)/);
-    expect(text()).not.toMatch(/\x1b/);
+    expect(text()).not.toContain('\x1b');
     expect(read('project', 'requirements.md')).toBe(REQS);
     expect(existsSync(p('development', 'compact-requirements.md'))).toBe(true);
   });
@@ -443,6 +443,6 @@ describe('compactCommand() report (BL-204, REQ-002.A.21)', () => {
   test('report text goes through terminalText', async () => {
     writeFileSync(p('development', 'context.md'), CTX.replace('done long ago.', `\x1b]0;x\x07 ${'x'.repeat(4000)}`));
     await run({ report: true });
-    expect(text()).not.toMatch(/\x1b/);
+    expect(text()).not.toContain('\x1b');
   });
 });

@@ -5,6 +5,7 @@ jest.mock('fs', () => {
 
 import * as fs from 'fs';
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'fs';
+import { createHash } from 'crypto';
 import { join } from 'path';
 import * as os from 'os';
 import {
@@ -27,7 +28,7 @@ const write = (rel: string, text: string) => {
   mkdirSync(join(at(rel), '..'), { recursive: true });
   writeFileSync(at(rel), text);
 };
-const sha = () => require('crypto').createHash('sha256').update(readFileSync(at(OLD))).digest('hex') as string;
+const sha = () => createHash('sha256').update(readFileSync(at(OLD))).digest('hex') as string;
 
 beforeEach(() => {
   base = realpathSync(mkdtempSync(join(os.tmpdir(), 'sp-cursor-')));

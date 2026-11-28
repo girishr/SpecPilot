@@ -6,6 +6,7 @@ import { SUPPORTED_LANGUAGES } from '../utils/addSpecsQuestions';
 import { getFrameworksForLanguage } from '../utils/frameworks';
 import { targetsInSpecs } from '../core/render';
 
+// eslint-disable-next-line no-control-regex
 const plain = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, '');
 
 async function run(options: { lang?: string; verbose: boolean }) {
@@ -77,6 +78,7 @@ describe('specpilot list (BL-200)', () => {
     }
     const text = plain(out.join('\n'));
     expect(text).toContain('Language "x]52;c;aGk=" is not supported');
+    // eslint-disable-next-line no-control-regex
     expect(text).not.toMatch(/[\x07\x1b\r]/);
   });
 

@@ -27,6 +27,7 @@ Notes
 
 | ID | Type | Priority | Description |
 |---|---|---|---|
+| BL-208 | bug | P3 | A `## Completed` table whose header is not `| # | ID | Description |` (for example `| ID | Task | Date |`, the website repo's shape until late 2026-11) is read by position, silently: the Task text becomes the ID and the date the description, on the board and the Overview, and `validate` does not warn because the column count matches. Read the header names or warn, as BL-120/BL-125 do for the other lanes. Found in BL-196 (2026-11-28), which fixed only the overflow. |
 | CS-092 | chore | P2 | Real-IDE check of the v2.15.0 setup flow (the developer's, by hand): `specpilot serve` on a scratch folder (a scratch copy and a temp HOME, never this repo's `.specs/` or the real `~/.specpilot`), connect Claude Code with the printed config line, paste the Setup view's `Set up SpecPilot for …` line, and confirm that Claude Code follows the server's `instructions` (questions, answers from the code, asks only what is left, writes, reports validate), that the Progress rows move, and that the view opens the project; then the same for Start a New Project. Nothing in the test suite covers a real IDE. |
 | BL-167 | chore | P2 | `SpecPilot.Init` (another repository) writes `ides: [<choice>]` in the `project.yaml` it generates, as REQ-002.A.13 says here; nothing in this repo depends on it (without the key, readers keep the file guess). Attribution: the architect, BL-158, 2026-11-13. |
 | BL-174 | chore | P2 | [Deferred] Not before 2027-04-30: Node 22 is supported until then, and BL-170 drops a line only at its end of life, so doing this earlier turns away users on a supported Node; recheck the date at each Node security release. Node 22 reaches end of life on 2027-04-30: drop `^22.23.5` from `engines.node` (and `package-lock.json`), README, ARCH-007.1, REQ-004.1, SEC-004 and `api.yaml`, and make the breaking-or-not call (BL-170 policy, CTX-003). Attribution: the architect, BL-170, 2026-11-14. |
@@ -77,6 +78,7 @@ Notes
 
 | ID | Type | Priority | Description |
 |---|---|---|---|
+| BL-196 | bug | P3 | `serve` page, Overview, Recent activity card: rows in the **Completed** group overflow the card. Each `.ovrow.ovdone` row puts the whole Completed line (`#CD-girishr-103 (BL-047) [PH3a] … (REQ-032)` plus the date) in one `.id` span that neither wraps nor truncates, so it measured 1,558px in a 639px card at 1024px wide and runs off the right edge; the Commits group on the same card wraps correctly. Seen on SpecPilotWebsite-v2 (`#5/overview`), whose Completed rows are plain lines, not table rows. Fix to wrap or ellipsize like the Commits rows, with a browser test on fixture rows and the 420px check. Reported by the developer 2026-11-20; reproduced in the browser, cause not looked into. Approved 2026-11-28 |
 
 ## Won't do
 

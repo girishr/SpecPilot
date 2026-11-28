@@ -204,6 +204,50 @@ browserTest('Prompt log rows (BL-197): a table row and a list entry show their t
   await waitView(page, 'v-file');
 });
 
+const FIXTURE_DONE = '| # | ID | Description |\n|---|---|---|\n| 2 | [CD-fixture-002] | Fixture completed row |';
+const LONG_TASK = '(BL-047) [PH3a] ' + 'long task text '.repeat(40) + 'END-OF-TASK';
+/** A Completed table of another shape, read by position (BL-208): the Task text lands in the ID, the date in the description. */
+const oddCompleted = (t: string, extra = '') => {
+  if (!t.includes(FIXTURE_DONE)) throw new Error('the fixture Completed table changed');
+  return t.replace(FIXTURE_DONE, `| ID | Task | Date |\n|---|---|---|\n| CD-x-103 | ${LONG_TASK} | 2026-11-20 |\n| 7 | [CD-fixture-007] | Short one |${extra}`);
+};
+browserTest('Completed rows (BL-196): a long ID cell wraps, two lines at most, inside the card; a normal ID stays on one line; at 420px idle and during a live reload nothing scrolls sideways', b, async o => {
+  writeFileSync(specs('planning/roadmap.md'), ROAD_OK);
+  writeFileSync(env.tasks(), oddCompleted(read(env.tasks())));
+  const { page } = await o(srv, '#overview', { width: 420 });
+  await waitView(page, 'v-overview');
+  const rc = card(page, 'recent');
+  const row = (text: string) => rc.locator('.ovdone').filter({ hasText: text }); // order not defined: '#CD-x-103' is not a number
+  await row('CD-x-103').waitFor();
+  const inside = async (text: string) => {
+    const [c, i, d] = await Promise.all([rc.boundingBox(), row(text).locator('.id').boundingBox(), row(text).locator('.d').boundingBox()]);
+    expect(i!.x + i!.width).toBeLessThanOrEqual(c!.x + c!.width);
+    expect(d!.width).toBeGreaterThan(0);
+    expect(d!.x + d!.width).toBeLessThanOrEqual(c!.x + c!.width + 0.5);
+    expect(await row(text).locator('.id').evaluate(el => getComputedStyle(el).webkitLineClamp)).toBe('2');
+  };
+  await inside('CD-x-103');
+  expect(await noSideScroll(page)).toBe(true);
+  // in progress: a live reload adds a second long row
+  const rev = await page.evaluate(() => Number(document.documentElement.dataset.rev || 0));
+  writeFileSync(env.tasks(), read(env.tasks()).replace('| 7 | [CD-fixture-007] | Short one |', `| 7 | [CD-fixture-007] | Short one |\n| CD-x-104 | ${LONG_TASK} | 2026-11-21 |`));
+  await page.waitForFunction(r => Number(document.documentElement.dataset.rev || 0) > r, rev);
+  await row('CD-x-104').waitFor();
+  await inside('CD-x-103');
+  await inside('CD-x-104');
+  expect(await noSideScroll(page)).toBe(true);
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await inside('CD-x-104');
+  const lines = await row('CD-fixture-007').locator('.id').evaluate(el => {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    return new Set(Array.from(r.getClientRects(), x => Math.round(x.top))).size;
+  });
+  expect(lines).toBe(1);
+  const [ib, db] = await Promise.all([row('CD-fixture-007').locator('.id').boundingBox(), row('CD-fixture-007').locator('.d').boundingBox()]);
+  expect(db!.x).toBeGreaterThan(ib!.x + ib!.width - 1); // the description beside the ID
+});
+
 const ROAD_CASES: [string, string | null, string[], string, boolean][] = [
   ['norel', '# Roadmap\n\n## Timeline\n\nIntro only.\n', ['Warning ## Timeline in planning/roadmap.md has no ### release', 'The card shows the last ### heading under ## Timeline and its first lines, and there is none.', 'Fix: add a ### heading for the next release under ## Timeline, with its first lines, best done by your AI IDE.'], 'In .specs/planning/roadmap.md, add a ### heading for the next release under ## Timeline, with its first lines, so SpecPilot’s Overview shows the next release.', true],
   ['notl', '# Roadmap\n\n## Milestones\n\n### v1\n', ['Warning planning/roadmap.md has no ## Timeline', 'The card shows the last ### release under ## Timeline, and the file has no such section.', 'Fix: add a ## Timeline section with a ### heading for the next release, best done by your AI IDE.'], 'In .specs/planning/roadmap.md, add a ## Timeline section with a ### heading for the next release, so SpecPilot’s Overview shows the next release.', true],
@@ -292,6 +336,8 @@ const STATES: [string, () => void][] = [
   ['sparse, Review empty', () => { writeFileSync(specs('planning/roadmap.md'), ROAD_OK); rmSync(specs('development/prompts.md')); writeFileSync(env.tasks(), read(env.tasks()).replace(/\| CS-801 \|[^\n]*\n/, '')); }],
   ['no ### release', () => writeFileSync(specs('planning/roadmap.md'), '# Roadmap\n\n## Timeline\n\nIntro only.\n')],
   ['no ### release, prompt table rows (BL-197)', () => { writeFileSync(specs('planning/roadmap.md'), '# Roadmap\n\n## Timeline\n\nIntro only.\n'); writeFileSync(specs('development/prompts.md'), TABLE + `| 2026-11-21 | @dev | ${'long '.repeat(200)} | ${'x'.repeat(400)} |\n`); }],
+  ['Completed with a long ID cell (BL-196)', () => writeFileSync(env.tasks(), oddCompleted(read(env.tasks())))],
+  ['Completed with a long ID cell, no roadmap.md: the warning card (BL-196)', () => { writeFileSync(env.tasks(), oddCompleted(read(env.tasks()))); rmSync(specs('planning/roadmap.md')); }],
   ['no ## Timeline', () => writeFileSync(specs('planning/roadmap.md'), '# Roadmap\n\n## Milestones\n')],
   ['no roadmap.md', () => rmSync(specs('planning/roadmap.md'))],
   ['Copy folder path', () => { fill(); setIdes('ides: [claude-code]'); }],

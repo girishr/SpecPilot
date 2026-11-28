@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Completed rows on Overview stay inside their card** (BL-196): in `specpilot serve`, a Completed row in Overview's Recent activity with a long ID cell, for example from a `| ID | Task | Date |` table, ran off the card's right edge. The `#` and ID part now wraps, at most two lines and 40 characters wide; normal IDs look as before.
 - **Prompt log rows on Overview show the entry, not the table line** (BL-197): in `specpilot serve`, Overview's Recent activity showed a `## Prompt History` row of `prompts.md` as written, pipes and backticks included. Each row now shows its text, cells joined by ` · ` and code rendered, with its date beside it as the Commits rows show theirs; a `## Latest Entries` item shows its text with its date moved beside it.
 - **`specpilot list` shows what `init` accepts** (BL-200): it printed a fixed catalog with Java and spring-boot, which `init` refuses, no Kotlin or Swift, and a `docs.md` no command writes. It now reads the languages and frameworks from the setup questions, so it cannot fall behind: under each language `generic (no framework)`, then its frameworks. `--verbose` lists the files `init` writes in `.specs/`. An unknown `--lang` is refused as `init` refuses it, with exit 1 instead of `No templates found`.
 - **`specpilot backfill --no-prompts` no longer asks for your handle** (BL-199): with `team.devPrefix` missing it now uses the first contributor, as the flag says. The command read a flag name Commander never sets.

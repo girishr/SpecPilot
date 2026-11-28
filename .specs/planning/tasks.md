@@ -1,7 +1,7 @@
 ---
 fileID: TASKS-001
-lastUpdated: 2026-11-28 (BL-197 to Completed)
-version: 7.119
+lastUpdated: 2026-11-28 (BL-196 to Completed)
+version: 7.120
 contributors: [girishr]
 relatedFiles: [roadmap.md, project.yaml, requirements.md, tasks-archive.md]
 ---
@@ -78,7 +78,6 @@ Notes
 
 | ID | Type | Priority | Description |
 |---|---|---|---|
-| BL-196 | bug | P3 | `serve` page, Overview, Recent activity card: rows in the **Completed** group overflow the card. Each `.ovrow.ovdone` row puts the whole Completed line (`#CD-girishr-103 (BL-047) [PH3a] … (REQ-032)` plus the date) in one `.id` span that neither wraps nor truncates, so it measured 1,558px in a 639px card at 1024px wide and runs off the right edge; the Commits group on the same card wraps correctly. Seen on SpecPilotWebsite-v2 (`#5/overview`), whose Completed rows are plain lines, not table rows. Fix to wrap or ellipsize like the Commits rows, with a browser test on fixture rows and the 420px check. Reported by the developer 2026-11-20; reproduced in the browser, cause not looked into. Approved 2026-11-28 |
 
 ## Won't do
 
@@ -126,3 +125,4 @@ Notes
 | 311 | [CD-girishr-220] [BL-200] | `specpilot list` reads `SUPPORTED_LANGUAGES` and `getFrameworksForLanguage()` instead of a fixed catalog (no Java or spring-boot, Kotlin and Swift listed, `generic (no framework)` first); `--verbose` lists the `.specs/` files from `targetsInSpecs()`; an unknown `--lang` is refused as `init` refuses it, exit 1; the docs.specpilot.dev list page (SpecPilot-Docs BL-063) is still to be updated there (commit 32874d8) |
 | 312 | [CD-girishr-221] [BL-207] | `docs/GUIDE.md` is a short pointer page to docs.specpilot.dev, one line per old section, page paths only (SpecPilot-Docs REQ-009; website BL-069); README Full Guide link to https://docs.specpilot.dev and comparison link to the specpilot.dev Spec Kit post (was a missing `docs/comparison.md`); 29 links 200, `/reference/cli/compact` left out (404). Approved 2026-11-28. Feature commit 867d1fa. |
 | 313 | [CD-girishr-222] [BL-197] | `serve` Overview, Recent activity: Prompt log rows show the entry's text and its date instead of the raw prompts.md line; `newestPrompts()` returns `{date, text}` from one escape-aware `cells()` (a table row's non-date cells joined ` · `, a list item without its `- ` and date), the page renders the text inline with the date beside it, as on a Commits row (REQ-002.H.76). Jest 2268, browser 204. Approved 2026-11-28. Feature commit 9d21f91. |
+| 314 | [CD-girishr-223] [BL-196] | `serve` Overview, Recent activity: a Completed row with a long ID cell (for example a `| ID | Task | Date |` table read by position, BL-208) stays inside the card; `.ovdone .id` wraps, at most 40ch wide and two lines, normal IDs unchanged (REQ-002.H.76). Jest 2268, browser 205. Approved 2026-11-28. Feature commit cc91bc1. |

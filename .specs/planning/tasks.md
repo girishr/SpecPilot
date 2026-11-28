@@ -1,7 +1,7 @@
 ---
 fileID: TASKS-001
-lastUpdated: 2026-11-28 (v2.22.0 prepared, row 316)
-version: 7.123
+lastUpdated: 2026-11-28 (v2.22.0 shipped, row 317)
+version: 7.124
 contributors: [girishr]
 relatedFiles: [roadmap.md, project.yaml, requirements.md, tasks-archive.md]
 ---
@@ -117,4 +117,5 @@ Notes
 | 313 | [CD-girishr-222] [BL-197] | `serve` Overview, Recent activity: Prompt log rows show the entry's text and its date instead of the raw prompts.md line; `newestPrompts()` returns `{date, text}` from one escape-aware `cells()` (a table row's non-date cells joined ` · `, a list item without its `- ` and date), the page renders the text inline with the date beside it, as on a Commits row (REQ-002.H.76). Jest 2268, browser 204. Approved 2026-11-28. Feature commit 9d21f91. |
 | 314 | [CD-girishr-223] [BL-196] | `serve` Overview, Recent activity: a Completed row with a long ID cell (for example a `| ID | Task | Date |` table read by position, BL-208) stays inside the card; `.ovdone .id` wraps, at most 40ch wide and two lines, normal IDs unchanged (REQ-002.H.76). Jest 2268, browser 205. Approved 2026-11-28. Feature commit cc91bc1. |
 | 315 | [CD-girishr-224] [BL-201] | `specpilot refine --update` also updates the top-level `description:` line of `project.yaml`, as one more pending change in the diff preview, written through `writeInside()` and quoted by `yamlScalar()` (BL-085); every other byte kept; no replaceable line, an unparsable file or a failed read-back leaves it as it is with a warning; plain `refine` never touches it (REQ-002.A.6, A.13, E.18). Jest 2278. Approved 2026-11-28. Feature commit 2049bb1. |
-| 316 | [CD-girishr-225] | v2.22.0 release prepared (BL-193, BL-194, BL-196 to BL-207): version bumped, CHANGELOG `[Unreleased]` promoted to `[2.22.0]`, annotated tag `v2.22.0`; not pushed or published |
+| 316 | [CD-girishr-225] | v2.22.0 release prepared and shipped (BL-193, BL-194, BL-196 to BL-207): version bumped, CHANGELOG `[Unreleased]` promoted to `[2.22.0]`, annotated tag `v2.22.0`; pushed and published by the developer (row 317) |
+| 317 | [CD-girishr-226] | v2.22.0 shipped (BL-193, BL-194, BL-196 to BL-207): pushed (`303a10b..3b44a90` and the tag), npm `specpilot@2.22.0` latest, GitHub release live (2026-11-28); tested on Node.js 26.13.1 before publish (BL-170) |

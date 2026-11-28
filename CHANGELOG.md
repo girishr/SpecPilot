@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.22.0] - 2026-11-28
+
 ### Added
 
 - **`specpilot compact --report`** (BL-204): before any agent reads your specs, see what compact touches and may save. One row per file (`tasks.md`, `prompts.md`, `context.md`, `requirements.md`): its size, estimated tokens (bytes ÷ 4), the saving (exact for what `specpilot archive` moves, likely for the agent's part), and the tokens a task avoids per read and over a task (`--calls <n>`, default 50). The last line is the agent run's one-off cost and how many reads pay it back, or `Nothing for the agent to compact.`. `/specpilot-compact` shows the report first and asks before it reads anything; `--apply --dry-run` adds the exact before and after per file.

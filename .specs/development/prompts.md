@@ -1,7 +1,7 @@
 ---
 fileID: PROMPT-001
-lastUpdated: 2026-11-26 (BL-205)
-version: 2.213
+lastUpdated: 2026-11-28 (v2.22.0 prepared)
+version: 2.215
 contributors: [girishr]
 relatedFiles:
   [development/context.md, development/prompts-archive.md, project/project.yaml]
@@ -29,6 +29,8 @@ For full project context, read .specs/project/project.yaml.
 ```
 
 ## Latest Entries [PROMPT-002]
+- 2026-11-28: the developer: `yes, proceed` (v2.22.0). Lint fixes and the archive committed first as `a968951`, so the release commit's `tasks.md` diff is the release row and header only. Release prep per docs/RELEASING.md: `npm version 2.22.0 --no-git-tag-version`, `project.yaml`, `api.yaml`, CHANGELOG `[2.22.0]`, roadmap Timeline line and heading, CTX-002 Phase, `tests.md` release run, tasks.md row 316; commit `chore(release): v2.22.0` and annotated tag `v2.22.0`. Not pushed or published.
+- 2026-11-28: the developer: `We will do a release. Prepare for it.`, then `Yes, fix both`. v2.22.0 checks on `main` (Node 26.13.1, Jest 2278 in both colour modes, browser 205 ×3, build, pack dry run): lint had 5 new `no-control-regex` errors (`compact.test.ts` BL-202, `list.test.ts` BL-200) and one new `no-var-requires` warning (`cursorLegacy.test.ts` BL-194) against v2.21.0; fixed (`toContain('\x1b')`, two disable comments, an `import { createHash }`), lint back to 0 errors and 75 warnings. `specpilot archive` moved 9 Completed rows to `tasks-archive.md`; validate clean. No version bump yet (waits on `yes, proceed`); uncommitted.
 - 2026-11-28: the developer: `commit` (BL-201 in Review, no Approved marker; asked), then `Yes, approve and commit`. Row marked `Approved 2026-11-28`; feature commit `2049bb1` and the completion commit (BL-201 to Completed, row 315) carry only BL-201's lines; the other session's 2026-11-24 prompts.md line stays uncommitted. Then the `--no-ff` merge, tests on `main`, branch deleted. No push.
 - 2026-11-28: BL-201 build (same session, no new prompt): 13 failing tests in `specGenerator.test.ts`, then `updateProjectYamlDescription()` in `refine.ts`; Jest 2278, scratch check with a temp HOME; spec updates; spec-reviewer on the build; BL-201 to Review, uncommitted.
 - 2026-11-28: BL-201, in a session started from the task-agents session (`do 201 in a fork session`): session renamed `BL-201 refine updates project.yaml description`; branch `feat/bl-201-refine-description` from `main` (`8dd8b05`). Spec Report (Feature) → spec-reviewer FIX (api.yaml behavior, this line, tests for an unparsable, nested-only and CRLF `project.yaml`, a declined confirmation, the linked-file test's description) → applied, re-run.

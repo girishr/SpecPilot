@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **`specpilot refine --update` updates the description in `project.yaml` too** (BL-201): until now only `requirements.md` got the new overview, so the `specpilot serve` Overview still showed the old description. The `description:` line is now one more change in the diff preview, quoted where YAML needs it, with every other line of `project.yaml` kept. When the file has no top-level `description:` line, or does not parse, refine says so and leaves it as it is. Plain `refine`, which only adds context to the overview, does not touch `project.yaml`.
 - **The docs live at https://docs.specpilot.dev** (BL-207): the README's Full Guide link goes there, and `docs/GUIDE.md` is now a short page that links each old section to its new page, so the docs have one source. The README's comparison link, which pointed at a missing `docs/comparison.md`, now goes to the SpecPilot vs GitHub Spec Kit post.
 
 ### Fixed

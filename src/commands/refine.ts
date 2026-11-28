@@ -2,6 +2,9 @@ import { join } from 'path';
 import { existsSync, readFileSync } from 'fs';
 import chalk from 'chalk';
 import inquirer from 'inquirer';
+import { isDeepStrictEqual } from 'util';
+import * as yaml from 'js-yaml';
+import { yamlScalar } from '../core/templateEngine';
 import { keepReport, SpecGenerator } from '../utils/specGenerator';
 import { writeError, writeInside } from '../utils/specPaths';
 import { projectIdes } from '../utils/specBackfiller';
@@ -95,6 +98,16 @@ export async function refineCommand(description: string | undefined, options: Re
       const after = updatePromptsLog(before, projectDescription);
       if (after !== before) {
         pendingChanges.push({ rel: `${options.specsName}/development/prompts.md`, label: 'prompts.md', before, after });
+      }
+    }
+
+    // --update: the project's description in project.yaml follows the new overview (BL-201)
+    if (options.update) {
+      const after = updateProjectYamlDescription(projectYaml, projectDescription);
+      if (after === null) {
+        logger.warn('⚠ project.yaml has no description line SpecPilot can replace, so it was left as it is.');
+      } else if (after !== projectYaml) {
+        pendingChanges.push({ rel: `${options.specsName}/project/project.yaml`, label: 'project.yaml', before: projectYaml, after });
       }
     }
 
@@ -203,6 +216,34 @@ function extractLanguage(yamlContent: string): string | undefined {
 function extractFramework(yamlContent: string): string | undefined {
   const match = yamlContent.match(/framework:\s*(.+)/);
   return match ? match[1].trim() : undefined;
+}
+
+/**
+ * `content` with its top-level `description:` line (and the indented lines of a multi-line value) set to `description`,
+ * quoted by `yamlScalar()`; every other byte kept, the line's own ending included. Unchanged when the description is
+ * already that. Null when there is no such line, the file does not parse, or the result does not read back with only
+ * `description` changed.
+ */
+function updateProjectYamlDescription(content: string, description: string): string | null {
+  let before: unknown;
+  try {
+    before = yaml.load(content);
+  } catch {
+    return null;
+  }
+  if (!before || typeof before !== 'object' || Array.isArray(before)) return null;
+  const doc = before as Record<string, unknown>;
+  if (doc.description === description) return content;
+  const line = /^description:.*(?:\r?\n[ \t]+.*)*/m;
+  if (!line.test(content)) return null;
+  const after = content.replace(line, () => `description: ${yamlScalar(description)}`);
+  try {
+    const read = yaml.load(after) as Record<string, unknown>;
+    if (read?.description !== description || !isDeepStrictEqual({ ...read, description: doc.description }, doc)) return null;
+  } catch {
+    return null;
+  }
+  return after;
 }
 
 function updateRequirementsWithDescription(currentContent: string, description: string, replace: boolean = false): string {

@@ -1,7 +1,7 @@
 ---
 fileID: TASKS-001
-lastUpdated: 2026-11-28 (BL-201 to Review)
-version: 7.121
+lastUpdated: 2026-11-28 (BL-201 to Completed)
+version: 7.122
 contributors: [girishr]
 relatedFiles: [roadmap.md, project.yaml, requirements.md, tasks-archive.md]
 ---
@@ -77,7 +77,6 @@ Notes
 
 | ID | Type | Priority | Description |
 |---|---|---|---|
-| BL-201 | feat | P3 | `specpilot refine` updates the `description:` line in `.specs/project/project.yaml` along with requirements.md, as one more pending change: shown in the diff preview, written through `writeInside`, quoted by the template's YAML rule (BL-085). Today only requirements.md gets the new description, so the `serve` Overview hero (`P.description`) keeps the old one. Filed by the BL-198 architect decision 2026-11-25. Approved 2026-11-28 |
 
 ## Won't do
 
@@ -126,3 +125,4 @@ Notes
 | 312 | [CD-girishr-221] [BL-207] | `docs/GUIDE.md` is a short pointer page to docs.specpilot.dev, one line per old section, page paths only (SpecPilot-Docs REQ-009; website BL-069); README Full Guide link to https://docs.specpilot.dev and comparison link to the specpilot.dev Spec Kit post (was a missing `docs/comparison.md`); 29 links 200, `/reference/cli/compact` left out (404). Approved 2026-11-28. Feature commit 867d1fa. |
 | 313 | [CD-girishr-222] [BL-197] | `serve` Overview, Recent activity: Prompt log rows show the entry's text and its date instead of the raw prompts.md line; `newestPrompts()` returns `{date, text}` from one escape-aware `cells()` (a table row's non-date cells joined ` · `, a list item without its `- ` and date), the page renders the text inline with the date beside it, as on a Commits row (REQ-002.H.76). Jest 2268, browser 204. Approved 2026-11-28. Feature commit 9d21f91. |
 | 314 | [CD-girishr-223] [BL-196] | `serve` Overview, Recent activity: a Completed row with a long ID cell (for example a `| ID | Task | Date |` table read by position, BL-208) stays inside the card; `.ovdone .id` wraps, at most 40ch wide and two lines, normal IDs unchanged (REQ-002.H.76). Jest 2268, browser 205. Approved 2026-11-28. Feature commit cc91bc1. |
+| 315 | [CD-girishr-224] [BL-201] | `specpilot refine --update` also updates the top-level `description:` line of `project.yaml`, as one more pending change in the diff preview, written through `writeInside()` and quoted by `yamlScalar()` (BL-085); every other byte kept; no replaceable line, an unparsable file or a failed read-back leaves it as it is with a warning; plain `refine` never touches it (REQ-002.A.6, A.13, E.18). Jest 2278. Approved 2026-11-28. Feature commit 2049bb1. |

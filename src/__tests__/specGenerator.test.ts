@@ -391,7 +391,8 @@ describe('SpecGenerator', () => {
     const refineKeepsYaml = async () => {
       const before = yaml();
       await refine();
-      expect(yaml()).toBe(before);
+      // only the description line follows the new description (BL-201)
+      expect(yaml()).toBe(before.replace(/^description: .*$/m, 'description: A new description'));
     };
 
     test('ides: [cursor] → missing Cursor files created, no .vscode, project.yaml unchanged', async () => {
@@ -437,6 +438,120 @@ describe('SpecGenerator', () => {
     });
   });
 
+  describe('refine --update updates the project.yaml description (BL-201, REQ-002.A.6)', () => {
+    const yamlFile = () => join(testDir, '.specs', 'project', 'project.yaml');
+    const yaml = () => readFileSync(yamlFile(), 'utf-8');
+    const reqs = () => readFileSync(join(testDir, '.specs', 'project', 'requirements.md'), 'utf-8');
+    let log: jest.SpyInstance;
+    const out = () => log.mock.calls.map(c => stripVTControlCharacters(String(c[0])));
+    const WARNING = '⚠ project.yaml has no description line SpecPilot can replace, so it was left as it is.';
+    const project = async (edit?: (y: string) => string) => {
+      await specGenerator.generateSpecs({ ...baseOptions, targetDir: testDir, description: 'Old one' });
+      if (edit) writeFileSync(yamlFile(), edit(yaml()));
+      log = jest.spyOn(console, 'log').mockImplementation(() => {});
+    };
+    const refine = (text: string, update = true, prompts = false) =>
+      refineCommand(text, { dir: testDir, specsName: '.specs', prompts, update });
+
+    test('the description line replaced and quoted by yamlScalar; every other byte kept; shown and reported', async () => {
+      await project();
+      const before = yaml();
+      expect(before).toContain('\ndescription: Old one\n');
+      await refine('Deploy: nightly');
+      expect(yaml()).toBe(before.replace('\ndescription: Old one\n', '\ndescription: "Deploy: nightly"\n'));
+      expect(out()).toContain('── project.yaml ──');
+      expect(out()).toContain('+ description: "Deploy: nightly"');
+      expect(out().some(l => l.includes('✅ Updated project.yaml'))).toBe(true);
+    });
+
+    test('a multi-line block value is replaced whole', async () => {
+      await project(y => y.replace('description: Old one\n', 'description: >\n  Old\n  text\n'));
+      const before = yaml();
+      await refine('New text');
+      expect(yaml()).toBe(before.replace('description: >\n  Old\n  text\n', 'description: New text\n'));
+    });
+
+    test('a CRLF project.yaml: only the description line changes, CRLF kept', async () => {
+      await project(y => y.replace(/\n/g, '\r\n'));
+      const before = yaml();
+      await refine('New text');
+      expect(yaml()).toBe(before.replace('description: Old one\r\n', 'description: New text\r\n'));
+    });
+
+    test('plain refine (no --update) leaves project.yaml unchanged', async () => {
+      await project();
+      const before = yaml();
+      await refine('More context', false);
+      expect(yaml()).toBe(before);
+      expect(out()).not.toContain('── project.yaml ──');
+    });
+
+    test('the same description → no project.yaml change', async () => {
+      await project();
+      const before = yaml();
+      await refine('Old one');
+      expect(yaml()).toBe(before);
+      expect(out()).not.toContain('── project.yaml ──');
+    });
+
+    test('no description line → the warning, file unchanged, the other edits written', async () => {
+      await project(y => y.replace('description: Old one\n', ''));
+      const before = yaml();
+      await refine('New text');
+      expect(yaml()).toBe(before);
+      expect(out()).toContain(WARNING);
+      expect(reqs()).toContain('## Project Overview\nNew text\n');
+    });
+
+    test('a description only nested under another key → the warning, nothing replaced', async () => {
+      await project(y => y.replace('description: Old one\n', 'team:\n  description: Nested\n'));
+      const before = yaml();
+      await refine('New text');
+      expect(yaml()).toBe(before);
+      expect(out()).toContain(WARNING);
+    });
+
+    test('a project.yaml that does not parse → the warning, file unchanged, the other edits written', async () => {
+      await project(y => y + 'bad: [unclosed\n');
+      const before = yaml();
+      await refine('New text');
+      expect(yaml()).toBe(before);
+      expect(out()).toContain(WARNING);
+      expect(reqs()).toContain('## Project Overview\nNew text\n');
+    });
+
+    test('the confirmation declined → project.yaml unchanged', async () => {
+      await project();
+      const before = yaml();
+      jest.spyOn(inquirer, 'prompt').mockResolvedValue({ confirmed: false });
+      await refine('New text', true, true);
+      expect(yaml()).toBe(before);
+    });
+
+    test('a linked project.yaml with a new description → refused before the preview, nothing written', async () => {
+      await project();
+      const outside = join(testDir, 'bl201-outside.yaml');
+      writeFileSync(outside, yaml());
+      rmSync(yamlFile());
+      symlinkSync(outside, yamlFile());
+      const reqBefore = reqs();
+      const error = jest.spyOn(console, 'error').mockImplementation(() => {});
+      jest.spyOn(process, 'exit').mockImplementation(code => {
+        throw new Error(`exit ${code}`);
+      });
+      try {
+        await expect(refine('New text')).rejects.toThrow('exit 1');
+        expect(error.mock.calls.map(c => stripVTControlCharacters(String(c[0]))))
+          .toContain('❌ Failed to refine specifications: .specs/project/project.yaml is a symbolic link, so nothing was written.');
+        expect(readFileSync(outside, 'utf-8')).toContain('description: Old one\n');
+        expect(reqs()).toBe(reqBefore);
+        expect(out()).not.toContain('── project.yaml ──');
+      } finally {
+        rmSync(outside, { force: true });
+      }
+    });
+  });
+
   describe('refine --update keeps existing .specs/ files (BL-198, REQ-002.A.6)', () => {
     const specs = (...p: string[]) => join(testDir, '.specs', ...p);
 
@@ -455,7 +570,7 @@ describe('SpecGenerator', () => {
 
       expect(readFileSync(specs('planning', 'tasks.md'), 'utf-8')).toBe(tasks);
       expect(readFileSync(specs('development', 'context.md'), 'utf-8')).toContain('My decision.');
-      expect(readFileSync(specs('project', 'project.yaml'), 'utf-8')).toBe(yaml);
+      expect(readFileSync(specs('project', 'project.yaml'), 'utf-8')).toBe(yaml.replace(/^description: .*$/m, 'description: A brand new overview'));
       expect(readFileSync(specs('project', 'requirements.md'), 'utf-8')).toContain('## Project Overview\nA brand new overview\n');
       expect(existsSync(specs('quality', 'tests.md'))).toBe(true);
       const out = log.mock.calls.map(c => stripVTControlCharacters(String(c[0])));

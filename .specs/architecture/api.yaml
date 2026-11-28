@@ -1,7 +1,7 @@
 # SpecPilot SDD CLI — Interface Specification
 # fileID: API-001
-# lastUpdated: 2026-11-28 (BL-197 Spec Report: overview.prompts)
-# version: 2.74
+# lastUpdated: 2026-11-28 (BL-201: refine behavior)
+# version: 2.75
 #
 # NOTE: SpecPilot is a CLI tool, not a REST service. This file documents
 # the command-line interface (commands, flags, arguments, exit codes).
@@ -195,7 +195,7 @@ commands:
         type: boolean
         description: Replace the overview and create missing spec and IDE files
     behavior:
-      - Collects pending changes to requirements.md, context.md, prompts.md
+      - Collects pending changes to requirements.md, context.md, prompts.md; under --update, also the `description:` line of project.yaml when it differs (BL-201)
       - Shows line-level diff preview before writing
       - Prompts for confirmation unless --no-prompts is set
       - "--update replaces the overview, keeps existing .specs/ files (project.yaml and tasks.md included) and creates the missing ones, without reporting kept .specs/ files; files outside .specs/ that already exist are kept and listed (BL-073, BL-198)"

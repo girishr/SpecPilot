@@ -1,7 +1,7 @@
 ---
 fileID: TASKS-001
-lastUpdated: 2026-11-28 (BL-197 to Completed)
-version: 7.119
+lastUpdated: 2026-11-28 (BL-196 to Completed)
+version: 7.120
 contributors: [girishr]
 relatedFiles: [roadmap.md, project.yaml, requirements.md, tasks-archive.md]
 ---
@@ -27,6 +27,7 @@ Notes
 
 | ID | Type | Priority | Description |
 |---|---|---|---|
+| BL-208 | bug | P3 | A `## Completed` table whose header is not `| # | ID | Description |` (for example `| ID | Task | Date |`, the website repo's shape until late 2026-11) is read by position, silently: the Task text becomes the ID and the date the description, on the board and the Overview, and `validate` does not warn because the column count matches. Read the header names or warn, as BL-120/BL-125 do for the other lanes. Found in BL-196 (2026-11-28), which fixed only the overflow. |
 | CS-092 | chore | P2 | Real-IDE check of the v2.15.0 setup flow (the developer's, by hand): `specpilot serve` on a scratch folder (a scratch copy and a temp HOME, never this repo's `.specs/` or the real `~/.specpilot`), connect Claude Code with the printed config line, paste the Setup view's `Set up SpecPilot for …` line, and confirm that Claude Code follows the server's `instructions` (questions, answers from the code, asks only what is left, writes, reports validate), that the Progress rows move, and that the view opens the project; then the same for Start a New Project. Nothing in the test suite covers a real IDE. |
 | BL-167 | chore | P2 | `SpecPilot.Init` (another repository) writes `ides: [<choice>]` in the `project.yaml` it generates, as REQ-002.A.13 says here; nothing in this repo depends on it (without the key, readers keep the file guess). Attribution: the architect, BL-158, 2026-11-13. |
 | BL-174 | chore | P2 | [Deferred] Not before 2027-04-30: Node 22 is supported until then, and BL-170 drops a line only at its end of life, so doing this earlier turns away users on a supported Node; recheck the date at each Node security release. Node 22 reaches end of life on 2027-04-30: drop `^22.23.5` from `engines.node` (and `package-lock.json`), README, ARCH-007.1, REQ-004.1, SEC-004 and `api.yaml`, and make the breaking-or-not call (BL-170 policy, CTX-003). Attribution: the architect, BL-170, 2026-11-14. |
@@ -124,3 +125,4 @@ Notes
 | 311 | [CD-girishr-220] [BL-200] | `specpilot list` reads `SUPPORTED_LANGUAGES` and `getFrameworksForLanguage()` instead of a fixed catalog (no Java or spring-boot, Kotlin and Swift listed, `generic (no framework)` first); `--verbose` lists the `.specs/` files from `targetsInSpecs()`; an unknown `--lang` is refused as `init` refuses it, exit 1; the docs.specpilot.dev list page (SpecPilot-Docs BL-063) is still to be updated there (commit 32874d8) |
 | 312 | [CD-girishr-221] [BL-207] | `docs/GUIDE.md` is a short pointer page to docs.specpilot.dev, one line per old section, page paths only (SpecPilot-Docs REQ-009; website BL-069); README Full Guide link to https://docs.specpilot.dev and comparison link to the specpilot.dev Spec Kit post (was a missing `docs/comparison.md`); 29 links 200, `/reference/cli/compact` left out (404). Approved 2026-11-28. Feature commit 867d1fa. |
 | 313 | [CD-girishr-222] [BL-197] | `serve` Overview, Recent activity: Prompt log rows show the entry's text and its date instead of the raw prompts.md line; `newestPrompts()` returns `{date, text}` from one escape-aware `cells()` (a table row's non-date cells joined ` · `, a list item without its `- ` and date), the page renders the text inline with the date beside it, as on a Commits row (REQ-002.H.76). Jest 2268, browser 204. Approved 2026-11-28. Feature commit 9d21f91. |
+| 314 | [CD-girishr-223] [BL-196] | `serve` Overview, Recent activity: a Completed row with a long ID cell (for example a `| ID | Task | Date |` table read by position, BL-208) stays inside the card; `.ovdone .id` wraps, at most 40ch wide and two lines, normal IDs unchanged (REQ-002.H.76). Jest 2268, browser 205. Approved 2026-11-28. Feature commit cc91bc1. |

@@ -79,6 +79,7 @@ Notes
 
 | ID | Type | Priority | Description |
 |---|---|---|---|
+| BL-211 | chore | P3 | `docs/GUIDE.md` pointer page: `compact` added to the Commands Reference list (after `archive`, as in the docs sidebar), and a CI/CD Integration line to docs.specpilot.dev/help/ci, the page that replaces the CI/CD section BL-207 dropped. Both pages checked live (200) on 2026-11-29. From SpecPilot-Docs BL-308 (compact) and BL-307 (CI page) Approved 2026-11-29 |
 
 ## Won't do
 

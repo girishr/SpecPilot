@@ -13,6 +13,7 @@ Each section of the old guide now lives on its own page:
   - `validate`: https://docs.specpilot.dev/reference/cli/validate
   - `refine`: https://docs.specpilot.dev/reference/cli/refine
   - `archive`: https://docs.specpilot.dev/reference/cli/archive
+  - `compact`: https://docs.specpilot.dev/reference/cli/compact
   - `backfill`: https://docs.specpilot.dev/reference/cli/backfill
   - `migrate`: https://docs.specpilot.dev/reference/cli/migrate
   - `list`: https://docs.specpilot.dev/reference/cli/list
@@ -31,6 +32,7 @@ Each section of the old guide now lives on its own page:
 - **Local MCP**: https://docs.specpilot.dev/mcp/overview
 - **Troubleshooting**: https://docs.specpilot.dev/help/troubleshooting
 - **Upgrading**: https://docs.specpilot.dev/help/upgrading
+- **CI/CD Integration**: https://docs.specpilot.dev/help/ci
 - **Contributing and development setup**: https://docs.specpilot.dev/help/contributing
 - **Version History**: https://docs.specpilot.dev/help/changelog and this repo's [CHANGELOG.md](../CHANGELOG.md)
 - **Comparison with GitHub Spec Kit**: https://specpilot.dev/blog/specpilot-vs-github-spec-kit

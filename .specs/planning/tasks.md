@@ -79,7 +79,6 @@ Notes
 
 | ID | Type | Priority | Description |
 |---|---|---|---|
-| BL-211 | chore | P3 | `docs/GUIDE.md` pointer page: `compact` added to the Commands Reference list (after `archive`, as in the docs sidebar), and a CI/CD Integration line to docs.specpilot.dev/help/ci, the page that replaces the CI/CD section BL-207 dropped. Both pages checked live (200) on 2026-11-29. From SpecPilot-Docs BL-308 (compact) and BL-307 (CI page) Approved 2026-11-29 |
 
 ## Won't do
 
@@ -122,3 +121,4 @@ Notes
 | 315 | [CD-girishr-224] [BL-201] | `specpilot refine --update` also updates the top-level `description:` line of `project.yaml`, as one more pending change in the diff preview, written through `writeInside()` and quoted by `yamlScalar()` (BL-085); every other byte kept; no replaceable line, an unparsable file or a failed read-back leaves it as it is with a warning; plain `refine` never touches it (REQ-002.A.6, A.13, E.18). Jest 2278. Approved 2026-11-28. Feature commit 2049bb1. |
 | 316 | [CD-girishr-225] | v2.22.0 release prepared and shipped (BL-193, BL-194, BL-196 to BL-207): version bumped, CHANGELOG `[Unreleased]` promoted to `[2.22.0]`, annotated tag `v2.22.0`; pushed and published by the developer (row 317) |
 | 317 | [CD-girishr-226] | v2.22.0 shipped (BL-193, BL-194, BL-196 to BL-207): pushed (`303a10b..3b44a90` and the tag), npm `specpilot@2.22.0` latest, GitHub release live (2026-11-28); tested on Node.js 26.13.1 before publish (BL-170) |
+| 318 | [CD-girishr-227] [BL-211] | `docs/GUIDE.md` lists `compact` under Commands Reference (after `archive`) and a CI/CD Integration line to https://docs.specpilot.dev/help/ci, the page that replaces the CI/CD section BL-207 dropped; both pages 200 on 2026-11-29 (from SpecPilot-Docs BL-308 and BL-307). Approved 2026-11-29. Feature commit 7aeb7e5. |

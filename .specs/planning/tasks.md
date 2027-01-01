@@ -1,7 +1,7 @@
 ---
 fileID: TASKS-001
-lastUpdated: 2027-01-01 (BL-225, BL-226, BL-227 built, in Review with BL-221 to BL-223)
-version: 7.128
+lastUpdated: 2027-01-01 (BL-221 to BL-223, BL-225 to BL-227 completed, rows 319 to 324)
+version: 7.129
 contributors: [girishr]
 relatedFiles: [roadmap.md, project.yaml, requirements.md, tasks-archive.md]
 ---
@@ -88,12 +88,6 @@ Notes
 | ID | Type | Priority | Description |
 |---|---|---|---|
 | BL-220 | chore | P2 | Docs, P2, SEO. Link the spec-driven development pillar page https://specpilot.dev/why-sdd from the README, which is also the npm page. Anchor text "spec-driven development" (the site's plan: posts and listings link to /why-sdd with that phrase so it ranks for it). Suggested: in the README intro, link the first mention of spec-driven development; in Documentation, add "What is spec-driven development" (https://specpilot.dev/why-sdd) and "Spec Kit alternatives: 6 spec-driven tools compared" (https://specpilot.dev/blog/spec-kit-alternatives, live from 17:00 IST 2026-12-11) next to the existing Spec Kit comparison link. The npm page shows the README of the latest published version, so the link reaches npm only with the next release (follow docs/RELEASING.md; ask before publishing). From SpecPilotWebsite-v2 BL-339, day 1 of the 3-day search plan (2026-12-11) Approved 2027-01-01 |
-| BL-221 | feat | P2 | Tasks page, from the concept design (the developer's brief, 2027-01-01; REQ-002.H.81). (A1) A yellow `<n> to review` badge on the sidebar's Tasks row: n = Review rows with no `Approved` date; at 0 the row shows `tasks.md` as today. (A2) Each card shows its ID as a solid block at its left edge, prefix over number (`BL` over `014`; `CD-girishr-227` shows `CD` over `227`), the full ID in `title` and the accessible name; each card has its own border and a gap; a Completed cell's second ID and row number stay on the card in small text. (A3) One colour per lane, on the ID block, the lane header's mark and the details panel's ID; tokens for dark and light, 4.5:1 text. The `.st` dot leaves the cards. Page only: no route, payload field, write path or dependency. First of three, then BL-222, BL-223. Approved 2027-01-01 |
-| BL-222 | feat | P2 | Tasks page, from the concept design (the developer's brief, 2027-01-01; REQ-002.H.82). One row above the board: a text filter (ID and description, case ignored), single-choice buttons `All`, `P1`, `Features`, `Bugs`, `Chores`, and `Board` / `List`. Lane headers read `3 of 12` while a filter is on; a lane with no match says `Nothing matches the filter.`. List view: one full-width row per task, grouped by lane, the same cards and handlers; the choice is kept in `localStorage` (`sp-tasks-view`), the filter is not. Moves stay correct with a filter on: `data-i` stays the unfiltered index, `Alt+Up/Down` and Move up / Move down go past hidden cards to the previous or next visible one, `j`/`k` step through visible cards. Page only. After BL-221. Approved 2027-01-01 |
-| BL-223 | feat | P2 | Tasks page, from the concept design (the developer's brief, 2027-01-01; REQ-002.H.83). The details panel lists what a task is linked to, in groups Requirements, Decisions, Milestones, Tests, Threats, Components, Tasks: two items are linked when the text of one names the exact ID of the other, in either direction, read from the `.specs/` files already on the read allowlist; never guessed from wording. A task opens in the panel; any other item opens its page, scrolled to and marked. Parsing in a pure `ui/links.js` (Jest loads it, as `ui/md.js`), served as `/assets/links.js`. Reads only, so it works with `--read-only`. After BL-222. Approved 2027-01-01 |
-| BL-225 | feat | P2 | Tasks page, from the concept design, A of three (brief 2027-01-01; reverses decision D7 of BL-TB-05): one yellow `New task` button in the top bar and a dialog that picks Lane, Type and Priority with rows of buttons; the Add buttons leave the lane headers. Page only. REQ-002.H.84 Approved 2027-01-01 |
-| BL-226 | feat | P2 | Tasks page, from the concept design, B of three: a `Move` link on Backlog and Current Sprint cards in place of `⋯`, and the menu it opens (`Move to <Lane>`, `Move to top`, up, down, `Copy "Do it" prompt`), with the concept's roomier look on every lane. Page only. REQ-002.H.85 Approved 2027-01-01 |
-| BL-227 | feat | P2 | Tasks page, from the concept design, C of three: drag and drop shows the lane and a line where the card will land, the drop lands exactly there, a saved move glides, and a live reload during a drag never moves the wrong card. Page only. REQ-002.H.86 Approved 2027-01-01 |
 
 ## Won't do
 
@@ -138,3 +132,9 @@ Notes
 | 316 | [CD-girishr-225] | v2.22.0 release prepared and shipped (BL-193, BL-194, BL-196 to BL-207): version bumped, CHANGELOG `[Unreleased]` promoted to `[2.22.0]`, annotated tag `v2.22.0`; pushed and published by the developer (row 317) |
 | 317 | [CD-girishr-226] | v2.22.0 shipped (BL-193, BL-194, BL-196 to BL-207): pushed (`303a10b..3b44a90` and the tag), npm `specpilot@2.22.0` latest, GitHub release live (2026-11-28); tested on Node.js 26.13.1 before publish (BL-170) |
 | 318 | [CD-girishr-227] [BL-211] | `docs/GUIDE.md` lists `compact` under Commands Reference (after `archive`) and a CI/CD Integration line to https://docs.specpilot.dev/help/ci, the page that replaces the CI/CD section BL-207 dropped; both pages 200 on 2026-11-29 (from SpecPilot-Docs BL-308 and BL-307). Approved 2026-11-29. Feature commit 7aeb7e5. |
+| 319 | [CD-girishr-228] [BL-221] | Tasks page cards: review badge, ID block and one colour per lane (REQ-002.H.81); approved 2027-01-01, commit `323982a` |
+| 320 | [CD-girishr-229] [BL-222] | Tasks page: filter box, priority and type chips, Board and List view (REQ-002.H.82); approved 2027-01-01, commit `323982a` |
+| 321 | [CD-girishr-230] [BL-223] | Tasks page: Linked items in a task's details, from `ui/links.js` (REQ-002.H.83); approved 2027-01-01, commit `323982a` |
+| 322 | [CD-girishr-231] [BL-225] | Tasks page: one `New task` button in the top bar; the dialog picks lane, type and priority; lane Add buttons removed (REQ-002.H.84); approved 2027-01-01, commit `323982a` |
+| 323 | [CD-girishr-232] [BL-226] | Tasks page: `Move` link on Backlog and Current Sprint cards, regrouped card menu with `Copy "Do it" prompt` (REQ-002.H.85); approved 2027-01-01, commit `323982a` |
+| 324 | [CD-girishr-233] [BL-227] | Tasks page: drag and drop rings the lane, shows the landing line and lands there; a saved move glides (REQ-002.H.86); approved 2027-01-01, commit `323982a` |

@@ -2472,8 +2472,8 @@ browserTest('a tasks.md change while a card is held waits for the drag to end, a
   expect(await shownIds(page, 'backlog')).not.toContain('BL-960');
   expect((await dragState(page)).ring).toEqual(['currentSprint']);
   await page.mouse.up();
-  await waitToast(page, /planning\/tasks\.md changed on disk while you held the card\. Nothing was moved\./);
-  await page.waitForFunction(() => document.documentElement.dataset.rev === '1'); // the reload that waited
+  await waitToast(page, /planning\/tasks\.md changed on disk since this page loaded\. The move was not made\./); // the server's refusal: the request carried the hash the drag started on
+  await page.waitForFunction(() => document.querySelector('#boardMode .row[data-col="backlog"] .id')?.textContent === 'BL-960'); // the board now shows the file
   expect((await shownIds(page, 'backlog')).slice(0, 2)).toEqual(['BL-960', held]);
   expect(read(env.tasks())).toBe(changed); // neither the held card nor the one now at its index moved
   expect(await leftBehind(page)).toBe(0);
@@ -2496,7 +2496,7 @@ browserTest('a tasks.md change while a card is held waits for the drag to end, a
   addRows('Backlog', '| BL-961 |  |  | Fixture row written after the drag |');
   await page.waitForFunction(r => document.documentElement.dataset.rev !== r, rev);
   expect(await shownIds(page, 'backlog')).toContain('BL-961');
-});
+}, [/status of 409/]);
 
 browserTest('a saved move glides: within a lane the cards slide, between lanes a copy flies and is removed; nothing glides on load, while filtering, on the List switch or with reduced motion', b, async open => {
   const { page } = await open(srv, '#board');

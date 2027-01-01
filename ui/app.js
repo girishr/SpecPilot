@@ -1112,7 +1112,6 @@ let dragging=null,moving=false,hinted=false; // dragging: {col,i,id}; hinted: th
 let dropLane=null,held; // the lane with the ring; held: the paths of a live reload that waits for the drag to end (undefined: none)
 /* D15: why a card cannot go to Completed from the page, said once per gesture instead of a silent refusal. */
 const COMPLETED_HINT='Nothing moves to Completed from here. Approve the card in Review, then tell your agent to wrap it up: it writes the Completed entry.';
-const HELD_MSG='planning/tasks.md changed on disk while you held the card. Nothing was moved.';
 /* BL-227 (REQ-002.H.86): the one place a pointer at height y means in lane g, for the line and for the drop.
    Among the lane's visible cards without the dragged one: right after the last whose middle is above y, or before
    the first; the lane's end when it shows none. `at` is the index in the unfiltered lane with the dragged row out. */
@@ -1167,9 +1166,8 @@ boardEl.ondragleave=e=>{if(dragging&&!boardEl.contains(e.relatedTarget))showDrop
 boardEl.ondrop=e=>{
   const g=dropLane,src=dragging;if(!src||!g||!canMove(src.col,g.dataset.col))return;
   e.preventDefault();
-  const to=g.dataset.col,p=dropPlace(g,e.clientY),stale=held!==undefined&&(held===null||held.includes(TASKS_FILE));
-  endDrag();
-  if(stale){toast(HELD_MSG);return;} // tasks.md changed under the held card: the place was counted on an old board
+  const to=g.dataset.col,p=dropPlace(g,e.clientY);
+  endDrag(); // also starts a reload that waited; the request below still carries the hash the drag started on, so the server refuses it if tasks.md changed
   if(p.same)return; // dropped where it was
   if(src.col==='review'&&to!==src.col)review(src.col,src.i,'sendBack',{note:''}); // D16: out of Review only by Send back, so the Approved state ends with a marker
   else move(src.col,src.i,to,p.at);

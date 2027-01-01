@@ -53,7 +53,7 @@ browserTest('the cog replaces the theme and Quit tiles and opens and closes its 
   expect(await focused(page)).toBe('setBtn');
 
   await page.click('#setBtn');
-  await page.click('main.pane', { position: { x: 200, y: 200 } });
+  await page.click('#title'); // an outside click on something that does nothing (the point 200,200 is a lane's Add button since BL-222's filter bar)
   expect(await open(page)).toBe(false);
 
   await page.click('#setBtn');

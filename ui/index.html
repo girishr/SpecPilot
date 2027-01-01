@@ -10,6 +10,7 @@
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/app.css">
 <script src="/assets/md.js" defer></script>
+<script src="/assets/links.js" defer></script>
 <script src="/assets/route.js" defer></script>
 <script src="/assets/app.js" defer></script>
 </head>
@@ -125,6 +126,7 @@
     <button class="ib menu" id="menuBtn" aria-label="Show sidebar"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-menu"/></svg></button>
     <div><h1 id="title">Tasks</h1><div class="sub"><span id="subName" translate="no"></span><span class="mono" id="subPath" translate="no"></span><span class="mono" id="crumb" translate="no" hidden></span></div></div>
     <div class="right">
+      <button type="button" class="btn sun" id="newTask" hidden><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>New task</button>
       <a class="ib" id="editorBtn" hidden aria-label="Open in VS Code" title="Open in VS Code"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-ext"/></svg></a>
       <div class="idewrap" id="ideWrap" hidden><button type="button" class="ib" id="ideBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="ideMenu" aria-label="Open in AI IDE" title="Open in AI IDE"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-spark"/></svg></button><div class="idemenu" id="ideMenu" role="menu" aria-label="Open in AI IDE" hidden></div></div>
     </div>
@@ -166,6 +168,22 @@
       <div class="gl" id="gRaw" hidden></div>
       <div class="gl" id="gHead" hidden role="status" aria-live="polite"></div>
       <div class="gl" id="gConv"></div>
+      <!-- BL-222 (REQ-002.H.82): the filter and the layout; outside #boardMode, which every redraw rebuilds -->
+      <div class="tbar" id="taskBar">
+        <label class="vh" for="tFilter">Filter tasks</label>
+        <input id="tFilter" type="text" name="task-filter" placeholder="Filter tasks" autocomplete="off" spellcheck="false">
+        <div class="seg" role="radiogroup" aria-label="Show" id="tPick" data-key="pick">
+          <button type="button" role="radio" aria-checked="true" tabindex="0" class="on" data-v="all">All</button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-v="P1" translate="no">P1</button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-v="feat">Features</button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-v="bug">Bugs</button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-v="chore">Chores</button>
+        </div>
+        <div class="seg ml-auto" role="radiogroup" aria-label="Layout" id="tView" data-key="view">
+          <button type="button" role="radio" aria-checked="true" tabindex="0" class="on" data-v="board">Board</button>
+          <button type="button" role="radio" aria-checked="false" tabindex="-1" data-v="list">List</button>
+        </div>
+      </div>
       <div id="boardMode" class="board"></div>
     </section>
 
@@ -255,13 +273,13 @@
 
 <!-- NEW TASK (BL-PM-005): one row appended to Backlog or Current Sprint in planning/tasks.md -->
 <div class="veil" id="taskVeil"><div class="sheet task" role="dialog" aria-modal="true" aria-labelledby="taskTitle" tabindex="-1">
-  <div class="sh"><div><h2 id="taskTitle">New Task · <span id="taskLane">Backlog</span></h2><p>Adds one row to <span class="mono" translate="no">planning/tasks.md</span>, as you type it. <span id="taskNextWrap" hidden>Next ID <span class="mono" id="taskNext" translate="no"></span></span></p></div></div>
+  <div class="sh"><div><h2 id="taskTitle">New task</h2><p>Adds one row to <span class="mono" translate="no">planning/tasks.md</span>, as you type it. <span id="taskNextWrap" hidden>Next ID <span class="mono" id="taskNext" translate="no"></span></span></p></div></div>
   <form class="sb" id="taskForm" autocomplete="off">
-    <div class="gl"><div class="gh"><label for="taskIn">Description</label></div><div class="box"><div class="field"><textarea id="taskIn" name="task-description" rows="3" aria-describedby="taskErr" placeholder="What needs doing"></textarea></div></div></div>
-    <div class="tf" id="taskFields" hidden></div>
+    <div class="gl"><div class="gh"><label for="taskIn">Description</label></div><div class="box"><div class="field"><textarea id="taskIn" name="task-description" rows="4" aria-describedby="taskErr" placeholder="What should your agent do?"></textarea></div></div></div>
+    <div class="tf" id="taskFields"></div>
     <p class="err" id="taskErr" role="alert" hidden></p>
   </form>
-  <div class="sf"><button type="button" class="btn" id="taskCancel">Cancel</button><button type="submit" class="btn pri" id="taskGo" form="taskForm">Add Task</button></div>
+  <div class="sf"><button type="button" class="btn" id="taskCancel">Cancel</button><button type="submit" class="btn sun" id="taskGo" form="taskForm">Add task</button></div>
 </div></div>
 
 <!-- ARCHIVE COMPLETED (BL-TB-06, D8): what the action does, the gates that apply, a box to tick for each that warns -->

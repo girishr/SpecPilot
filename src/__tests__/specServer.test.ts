@@ -874,6 +874,7 @@ describe('spec server over HTTP (port 0)', () => {
     ['/', 200, 'text/html; charset=utf-8'],
     ['/assets/app.css', 200, 'text/css; charset=utf-8'],
     ['/assets/md.js', 200, 'text/javascript; charset=utf-8'],
+    ['/assets/links.js', 200, 'text/javascript; charset=utf-8'],
     ['/assets/app.js', 200, 'text/javascript; charset=utf-8'],
     ['/api/specs', 200, 'application/json; charset=utf-8'],
     ['/api/file?p=.specs/planning/tasks.md', 200, 'text/plain; charset=utf-8'],
@@ -2410,7 +2411,7 @@ describe('new tasks over HTTP (BL-PM-005)', () => {
       const roPort = (ro.server.address() as AddressInfo).port;
       const page = (await hit(roPort, '/')).body;
       expect(page).not.toContain('specpilot-token');
-      expect(page).not.toContain('id="newTask"'); // gone since BL-TB-05: the lane headers' Add buttons are drawn by app.js only with a token
+      expect(page).toContain('id="newTask" hidden'); // BL-225: in the page again, hidden until app.js shows it, which it does only with a token
       const res = await post(roPort, add('x'), { ...good(), Host: `127.0.0.1:${roPort}`, Origin: `http://127.0.0.1:${roPort}` }, NEW);
       expect(res.status).toBe(405);
       expect(readFileSync(tasks(a), 'utf-8')).toBe(MOVE_TASKS);
@@ -5365,7 +5366,7 @@ describe('leftover browser state on the origin (BL-142)', () => {
     const body = (await page({ 'Sec-Fetch-Dest': 'document' })).body;
     const v = body.match(/\/assets\/app\.js\?v=([0-9a-f]+)"/)?.[1];
     expect(v).toBeTruthy();
-    for (const f of ['app.css', 'md.js', 'route.js', 'app.js']) {
+    for (const f of ['app.css', 'md.js', 'links.js', 'route.js', 'app.js']) {
       const served = await new Promise<Buffer>((resolve, reject) => {
         request({ host: '127.0.0.1', port, path: `/assets/${f}?v=${v}`, headers: { Host: `127.0.0.1:${port}` } }, res => {
           const parts: Buffer[] = [];

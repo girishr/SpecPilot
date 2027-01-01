@@ -21,7 +21,6 @@ if(CONTROLLED)SW.getRegistrations().then(rs=>Promise.all(rs.map(r=>r.unregister(
 const TOKEN=CONTROLLED?null:SERVED;
 /* /mcp is on (BL-PM-007), and whose token it takes: `page` or `env` (SPECPILOT_MCP_TOKEN). */
 const MCP=TOKEN&&(document.querySelector('meta[name="specpilot-mcp"]')||{}).content||null;
-const ADDABLE={backlog:true,currentSprint:true}; // the sections POST /api/tasks/new writes to (REQ-002.H.29); which lanes move comes from the payload's table (BL-TB-11)
 const chev='<svg class="ico chev" aria-hidden="true" focusable="false"><use href="#i-chev"/></svg>';
 
 /* theme: dark by default, light is a per-viewer toggle */
@@ -124,7 +123,7 @@ function renderProject(){
   document.title=name+' · SpecPilot';
 }
 /* Everything a payload draws; with no project served (BL-080) only the rail, bar and footer. */
-function renderAll(){drawMcp();renderProject();if(!DATA.project)return;renderTasks();renderIde();renderAgentFiles();}
+function renderAll(){drawMcp();renderProject();drawBadge();if(!DATA.project)return;renderTasks();renderIde();renderAgentFiles();}
 
 /* ---------------- views ---------------- */
 const homeBtn=$('#homeBtn');
@@ -154,7 +153,7 @@ function go(v,sub){
   syncNav();
   $('#title').textContent=v==='file'?(TITLES[sub]||sub):VIEWS[v];$('#crumb').hidden=true;
   if(v!=='new'&&browseCtl&&browseBtn&&browseBtn.id==='suBrowse')browseCtl.abort(); // leaving #new closes its folder dialog (BL-097)
-  $('#editorBtn').hidden=NOPROJ.includes(v);syncIde();
+  $('#editorBtn').hidden=NOPROJ.includes(v);syncIde();syncNew();
   setNav(false);closeInsp();closeCardMenu(false);
   if(v==='home')loadRecent();
   if(v==='setup'||v==='new')renderSetup();
@@ -246,6 +245,35 @@ let wontDoOpen=false;
 /* A lane is drawn when its heading is in the file; the three of BL-TB-04 always, with BL-112's warning when one is missing. */
 function laneDrawn(col){const T=DATA&&DATA.tasks;if(!T)return false;return col==='review'||col==='wontDo'?T.headings.found.includes('## '+COLS[col]):true;}
 function mdi(t){return md(String(t)).replace(/^<p>/,'').replace(/<\/p>$/,'');}
+/* BL-221 (REQ-002.H.81): the IDs a cell holds (a Completed cell's `[A] [B]`, else the cell itself), and one ID as
+   a block in its lane's colour: the text before its last hyphen over the text after it, a prefix longer than 5
+   characters cut to its first part. The file's full ID stays in `title`; the card's name reads it from `.id`. */
+const idsOf=id=>{const m=String(id).match(/\[[^\]\s]+\]/g);return m?m.map(x=>x.slice(1,-1)):[String(id).trim()];};
+function idBlock(id,col,sm){
+  const k=id.lastIndexOf('-'),b=k>0?id.slice(k+1):'';let a=k>0?id.slice(0,k):id;
+  if(b&&a.length>5&&a.includes('-'))a=a.slice(0,a.indexOf('-'));
+  return `<span class="idb${sm?' sm':''}${col?' l-'+col:''}" title="${esc(id)}" aria-hidden="true" translate="no"><span>${esc(a)}</span>${b?`<span>${esc(b)}</span>`:''}</span>`;
+}
+/* The Tasks row's `<n> to review`: Review rows with no Approved date, of the project shown; `tasks.md` at 0. */
+function drawBadge(){
+  const m=$('.srow[data-v="board"] .meta'),n=DATA&&DATA.project&&DATA.tasks?DATA.tasks.review.filter(t=>!t.approved).length:0;
+  m.textContent=n?n+' to review':'tasks.md';m.classList.toggle('badge',!!n);
+}
+/* BL-222 (REQ-002.H.82): the filter. Text against what the card draws (its IDs and description), and one button:
+   P1, or a Type. Cards keep their index in the unfiltered lane, so a move lands where the file says. */
+const tFilter=$('#tFilter');
+let fText='',fPick='all',tView='board';try{if(localStorage.getItem('sp-tasks-view')==='list')tView='list';}catch(e){}
+const filtering=()=>!!fText||fPick!=='all';
+function shown(t){
+  if(fText&&!(String(t.id)+'\n'+String(t.description)).toLowerCase().includes(fText))return false;
+  return fPick==='all'||(fPick==='P1'?t.priority==='P1':t.type===fPick);
+}
+/* The index of the previous (-1) or next (1) card of the lane that the filter shows, or -1. */
+function near(col,i,dir){const L=DATA.tasks[col];for(let j=i+dir;j>=0&&j<L.length;j+=dir)if(shown(L[j]))return j;return -1;}
+function clearFilter(draw){
+  fText='';fPick='all';tFilter.value='';checkRadio($('#tPick [data-v="all"]'));
+  if(draw&&DATA&&DATA.project&&DATA.project.specs!==false)renderTasks();
+}
 /* Completed is listed newest first (the file runs oldest first); the others in file order. */
 function rowsOf(col){
   const T=DATA.tasks;if(!T)return [];
@@ -254,29 +282,38 @@ function rowsOf(col){
 }
 /* A card: the row button and, beside it, the ⋯ menu button (BL-TB-11; a button cannot nest in a button). Drag handles for the lanes in the move table. */
 function taskRow({t,i},col){
-  const mv=TOKEN&&canMove(col,col);
+  const mv=TOKEN&&canMove(col,col),ids=idsOf(t.id),link=mv&&col!=='review'; // BL-226: `Move` where a card moves freely; the rest keep the dots
+  // a Completed cell's row number and its other IDs stay on the card, in small text
+  const also=[col==='completed'?`<span class="num">${esc(t.num)}</span>`:'',...ids.slice(1).map(esc)].filter(Boolean).join(' · ');
   return `<div class="card"><button type="button" class="row act" data-col="${col}" data-i="${i}"${mv?' draggable="true" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"':''}>
-    <span class="st ${DOT[col]}" aria-hidden="true"></span>
-    <div class="body"><div class="ttl clamp">${col==='completed'?`<span class="num" translate="no">${esc(t.num)}</span>`:''}<span class="id" translate="no">${mdi(t.id)}</span>${mdi(t.description)}</div></div>
-    <div class="trail">${chips(t)}${col==='review'&&t.approved?'<span class="pill green chip">Approved</span>':''}${chev}</div>
-  </button><button type="button" class="dots" data-menu="${col}:${i}" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for ${esc(t.id)}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-dots"/></svg></button></div>`;
+    ${idBlock(ids[0],col)}
+    <div class="body"><div class="ttl clamp"><span class="id vh" translate="no">${mdi(t.id)}</span>${mdi(t.description)}</div>${also?`<div class="also" translate="no">${also}</div>`:''}</div>
+    <div class="trail">${chips(t)}${col==='review'&&t.approved?'<span class="pill green chip">Approved</span>':''}${link?'':chev}</div>
+  </button>${link?`<button type="button" class="mv" data-menu="${col}:${i}" aria-haspopup="menu" aria-expanded="false" aria-label="Move ${esc(t.id)}">Move</button>`:`<button type="button" class="dots" data-menu="${col}:${i}" aria-haspopup="menu" aria-expanded="false" aria-label="Actions for ${esc(t.id)}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-dots"/></svg></button>`}</div>`;
 }
-function group(col,items){
-  // BL-TB-05: the two lanes a row can be added to carry `+ Add` at the right of their header; none with --read-only
-  const add=TOKEN&&ADDABLE[col]?`<button type="button" class="add" data-add="${col}" aria-label="Add new task to ${esc(COLS[col])}"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg>Add</button>`:'';
+function group(col,items,n){
   // BL-TB-06 (D8): Completed always carries `Archive`, which opens the dialog with the gates; none with --read-only
   const arch=col==='completed'&&TOKEN&&DATA.tasks?`<button type="button" class="arch" data-archive aria-label="Archive the oldest Completed rows to planning/tasks-archive.md"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-archive"/></svg>Archive</button>`:'';
   // BL-113: Review carries the HITL pill; Won't do's title is the button that folds and unfolds its strip
-  const title=col==='wontDo'?`<button type="button" class="fold" data-fold aria-expanded="${wontDoOpen}">${esc(COLS[col])} <span class="cnt">${items.length}</span>${chev}</button>`
-    :`${esc(COLS[col])}${col==='review'?` <abbr class="hitl" title="${esc(HITL)}" aria-label="${esc(HITL)}">HITL</abbr>`:''} <span class="cnt">${items.length}</span>`;
-  const gh=`<div class="gh">${title}${add}${arch}</div>`;
-  const empty=col==='review'?'Nothing waiting for you. Agents move finished work here.':'No rows in this section.';
+  const cnt=filtering()?`${items.length} of ${n}`:items.length,lm=`<span class="lm l-${col}" aria-hidden="true"></span>`; // BL-221: the lane's colour; BL-222: `<m> of <n>` while a filter is on
+  const title=col==='wontDo'?`<button type="button" class="fold" data-fold aria-expanded="${wontDoOpen}">${lm}${esc(COLS[col])} <span class="cnt">${cnt}</span>${chev}</button>`
+    :`${lm}${esc(COLS[col])}${col==='review'?` <abbr class="hitl" title="${esc(HITL)}" aria-label="${esc(HITL)}">HITL</abbr>`:''} <span class="cnt">${cnt}</span>`;
+  const gh=`<div class="gh">${title}${arch}</div>`;
+  const empty=n&&filtering()?'Nothing matches the filter.':col==='review'?'Nothing waiting for you. Agents move finished work here.':'No rows in this section.';
   return gh+`<div class="box"${col==='wontDo'&&!wontDoOpen?' hidden':''}>${items.length?items.map(x=>taskRow(x,col)).join(''):`<div class="empty">${empty}</div>`}</div>`;
 }
 function renderTasks(){
   closeCardMenu(false); // BL-TB-11: its card is redrawn; focusKey() carries focus back to the card
+  if(dragging)endDrag(); // BL-227: the held card is about to be redrawn, and a row that is gone sends no dragend
+  syncNew();
   const drawn=LANES.filter(laneDrawn);
-  $('#boardMode').innerHTML=drawn.map(c=>`<div class="gl${c==='wontDo'&&!wontDoOpen?' fold':''}" data-col="${c}">${group(c,rowsOf(c))}</div>`).join('');
+  // BL-222: the Type and Priority buttons only where a lane has those columns; the layout; the filter after rowsOf()'s {t,i}
+  const typed=!!DATA.tasks&&SHAPED.some(c=>shapeOf(c)==='typed');
+  if(!typed&&fPick!=='all'){fPick='all';checkRadio($('#tPick [data-v="all"]'));}
+  $('#tPick').hidden=!typed;
+  $('#boardMode').classList.toggle('list',tView==='list');
+  $('#boardMode').innerHTML=drawn.map(c=>{const all=rowsOf(c);return `<div class="gl${c==='wontDo'&&!wontDoOpen?' fold':''}" data-col="${c}">${group(c,filtering()?all.filter(x=>shown(x.t)):all,all.length)}</div>`;}).join('');
+  if(selected)$$(`#v-board .row[data-col="${selected.split(':')[0]}"][data-i="${selected.split(':')[1]}"]`).forEach(r=>r.classList.add('sel'));
   $('#boardMode').style.setProperty('--cols',drawn.map(c=>c==='wontDo'&&!wontDoOpen?'44px':'minmax(0,1fr)').join(' ')||'none'); // BL-113: one column per drawn lane, a strip for the folded Won't do
   const T=DATA.tasks;
   const bad=T?T.malformed:[];
@@ -289,7 +326,7 @@ function renderTasks(){
   const wasOpen=!!($('#gIntro')&&$('#gIntro').open); // BL-TB-03: the fold keeps its state through a redraw; closed on a fresh load
   $('#gConv').innerHTML=T&&T.intro.trim()?`<details id="gIntro"${wasOpen?' open':''}><summary id="introSum"><span translate="no">planning/tasks.md</span></summary><div class="box"><div class="desc md">${md(T.intro)}</div></div></details>`:
     (T?'':'<div class="box"><div class="empty">No <span class="mono" translate="no">planning/tasks.md</span> in <span class="mono" translate="no">.specs/</span>.</div></div>');
-  if(taskVeil.classList.contains('open'))taskHint(); // BL-TB-05: a redraw (a 409, a live reload) refreshes the dialog's next ID
+  if(taskVeil.classList.contains('open')){taskHint();taskFields();} // a redraw (a 409, a live reload) refreshes the dialog's next ID and the rows its lane has
   if(archVeil.classList.contains('open'))drawGates(); // BL-TB-06: and the Archive dialog's gates
   bind();
 }
@@ -376,6 +413,7 @@ $('#gHead').addEventListener('click',e=>{
 let inspOpen=null; // {kind:'task',col,i,id} | {kind:'file',path} | null
 function openTask(col,i,quiet){
   const t=DATA.tasks[col][i];if(!t)return;
+  if(!quiet&&filtering()&&!shown(t))clearFilter(true); // BL-222: a task opened from search or Overview, or just added, is never hidden
   if(!quiet)lastFocus=document.activeElement;
   selected=col+':'+i;inspOpen={kind:'task',col,i,id:t.id};
   $$('.row.sel').forEach(r=>r.classList.remove('sel'));
@@ -389,16 +427,63 @@ function openTask(col,i,quiet){
     <form id="rvForm" autocomplete="off" hidden><label for="rvNote">What needs fixing? (optional)</label><textarea id="rvNote" name="review-note" rows="3" maxlength="200" aria-describedby="rvCount rvErr"></textarea><div class="fc" id="rvCount" aria-live="polite">0/200</div><div class="fb"><button type="submit" class="btn pri" id="rvGo">Send back to Current Sprint</button><button type="button" class="btn" id="rvCancel">Cancel</button></div></form>
     <p class="err" id="rvErr" role="alert" hidden></p></div>`:'';
   const editable=col==='backlog'&&!!TOKEN; // BL-TB-08: a Backlog row's description, with a token
-  insp.innerHTML=`<div class="ih">${col==='completed'?`<span class="id" translate="no">${esc(t.num)}</span>`:''}<span class="id" translate="no">${mdi(t.id)}</span><span class="pill ${PILL[col]}">${esc(COLS[col])}</span>${col==='review'&&t.approved?'<span class="pill green">Approved</span>':''}<button type="button" class="ib x" id="inspX" aria-label="Close Details"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button></div>
+  insp.innerHTML=`<div class="ih">${idBlock(idsOf(t.id)[0],col,true)}${col==='completed'?`<span class="id" translate="no">${esc(t.num)}</span>`:''}<span class="id" translate="no">${mdi(t.id)}</span><span class="pill ${PILL[col]}">${esc(COLS[col])}</span>${col==='review'&&t.approved?'<span class="pill green">Approved</span>':''}<button type="button" class="ib x" id="inspX" aria-label="Close Details"><svg class="ico" aria-hidden="true" focusable="false"><use href="#i-x"/></svg></button></div>
   <div class="ib2">
     <div class="gl"><div class="gh">Description <span class="cnt" translate="no">tasks.md · ## ${esc(COLS[col])}</span>${editable?'<button type="button" class="btn sm" id="edBtn">Edit</button>':''}</div><div class="box"${editable?' id="edBox"':''}><div class="desc md">${md(t.description)}</div></div>${editable?editForm():''}</div>
     ${fieldsBlock(col,t)}${reason}${hist}
+    <div class="gl" id="links"><div class="gh">Linked items</div></div>
     <div class="actions"><a class="btn sm" href="${esc(editorUrl(DATA.project.root+'/.specs/planning/tasks.md',t.line))}">Open tasks.md in VS Code</a></div>
   </div>${foot}`;
+  drawLinks(col,i,t.id);
   if(foot)bindReview(col,i);
   if(editable)bindEdit(col,i);
   bindRadios(insp,(key,btn)=>chooseField(col,i,key,btn));
   openInsp(quiet);
+}
+/* ---------------- Linked items (BL-223, REQ-002.H.83) ----------------
+   ui/links.js finds them; the index is built once, on the first panel open, from the files getText() caches, and
+   dropped with that cache (apply, showProject). The panel is drawn first; the entries arrive when the files are read
+   and only onto the task they were asked for. */
+let linkIdx=null,markItem=null; // markItem: the item a link opened, for renderFile() or renderSecurity() to scroll to
+function linkIndexNow(){
+  if(linkIdx)return linkIdx;
+  const failed=[],files={},T=DATA.tasks||{};
+  const rows=LANES.flatMap(c=>(T[c]||[]).map((t,i)=>({ids:idsOf(t.id),text:[t.description,t.reason,...(t.history||[]).map(h=>h.note)].filter(Boolean).join(' '),title:t.description,col:c,i})));
+  return linkIdx=Promise.all(Object.keys(LINK_FILES).filter(f=>f in (DATA.files||{})).map(f=>getText('.specs/'+f).then(s=>{files[f]=s;},e=>{if(e.status!==404)failed.push(f);})))
+    .then(()=>({idx:linkIndex(files,rows),failed}));
+}
+async function drawLinks(col,i,id){
+  const pj=PROJECT,mine=linkIndexNow(),{idx,failed}=await mine;
+  const box=$('#links');
+  if(PROJECT!==pj||mine!==linkIdx||!box||!inspOpen||inspOpen.kind!=='task'||inspOpen.col!==col||inspOpen.i!==i||inspOpen.id!==id)return;
+  const groups=linksOf(idx,col,i),flat=groups.flatMap(g=>g.items);
+  const entry=it=>`<button type="button" class="lk" data-lk="${flat.indexOf(it)}">${it.ids.length?idBlock(it.ids[0],it.col||'',true):''}<span class="lt">${it.ids.length?`<span class="vh" translate="no">${esc(it.ids[0])} </span>`:''}${mdi(it.title.slice(0,240))}</span></button>`;
+  box.innerHTML=`<div class="gh">Linked items</div>`+failed.map(f=>`<p class="note" translate="no">Could not read .specs/${esc(f)}.</p>`).join('')
+    +(groups.length?groups.map(g=>`<div class="lkg"><div class="gh">${esc(g.group)} <span class="cnt">${g.items.length}</span></div><div class="box">${g.items.map(entry).join('')}</div></div>`).join('')
+      :`<p class="note">No linked items. Nothing else in .specs/ names <span translate="no">${esc(idsOf(id).filter(Boolean).join(' or '))}</span>.</p>`);
+  box.querySelectorAll('[data-lk]').forEach(b=>b.onclick=()=>{const it=flat[+b.dataset.lk];
+    if(it.group==='Tasks'){openTask(it.col,it.i);return;}
+    markItem=it;
+    if(it.file.startsWith('security/'))go('security');else go('file',it.file);});
+}
+/* Scroll to the item a link opened and mark it briefly: by its bracketed ID where it has one, else by its text as
+   md() draws it. Not found: the page stays at its top. */
+function showMarked(root,path,it){
+  if(!it||it.file!==path)return;
+  const flat=s=>s.replace(/\s+/g,' ').trim(),blocks='li,tr,p,h1,h2,h3,h4,h5,h6';
+  let el=null;
+  if(it.ids.length){
+    const refs=[...root.querySelectorAll('.ref')].filter(r=>r.textContent==='['+it.ids[0]+']').map(r=>r.closest(blocks)||r);
+    const tag='['+it.ids[0]+']';
+    el=refs.find(b=>{const t=flat(b.textContent).replace(/[^A-Za-z0-9\]]+$/,'');return t.startsWith(tag)||t.endsWith(tag);})||null;
+  }else{
+    const d=document.createElement('div');d.innerHTML=md(it.src);
+    const want=flat((d.querySelector(blocks)||d).textContent);
+    el=[...root.querySelectorAll(blocks)].find(b=>flat(b.textContent)===want)||null;
+  }
+  if(!el)return;
+  el.scrollIntoView({block:'center',behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+  el.classList.add('marked');setTimeout(()=>el.classList.remove('marked'),2400);
 }
 /* ---------------- Edit a Backlog description (BL-TB-08, REQ-002.H.73) ----------------
    The cell's text in a one-line form; Save writes through POST /api/tasks/fields by New Task's rules. A redraw while
@@ -560,10 +645,10 @@ function chips(t){
   return (t.priority?`<span class="pill chip pri${tone(t.priority)}" translate="no">${esc(t.priority)}</span>`:'')+(t.type?`<span class="pill chip ty${tone(t.type)}" translate="no">${esc(t.type)}</span>`:'');
 }
 /* One radio group: `id` names it (its buttons are `<id>-<value>`, `<id>-none`), `key` is the field it sets. */
-function radios(id,key,label,vals,cur){
-  const all=[...vals,''],on=all.includes(cur||'')?(cur||''):null;
+function radios(id,key,label,vals,cur,names){ // names (BL-225): the words shown for the values, and no None button
+  const all=names?vals:[...vals,''],on=all.includes(cur||'')?(cur||''):null;
   return `<div class="tfr"><span class="tfl" id="${id}L">${label}</span><div class="seg" role="radiogroup" aria-labelledby="${id}L" id="${id}" data-key="${key}">${all.map(v=>{const c=v===on,first=on===null&&v===all[0];
-    return `<button type="button" role="radio" id="${id}-${v||'none'}" data-v="${v}" aria-checked="${c}" tabindex="${c||first?0:-1}" class="${((c?'on':'')+tone(v)).trim()}" translate="no">${v||'None'}</button>`;}).join('')}</div></div>`;
+    return `<button type="button" role="radio" id="${id}-${v||'none'}" data-v="${v}" aria-checked="${c}" tabindex="${c||first?0:-1}" class="${((c?'on':'')+tone(v)).trim()}" translate="no">${esc(names&&names[v]||v||'None')}</button>`;}).join('')}</div></div>`;
 }
 function checkRadio(btn){btn.closest('[role="radiogroup"]').querySelectorAll('[role="radio"]').forEach(b=>{const c=b===btn;b.setAttribute('aria-checked',c);b.classList.toggle('on',c);b.tabIndex=c?0:-1;});}
 /* Click chooses; arrow keys move and choose, as a radio group does. */
@@ -705,7 +790,6 @@ function bind(){
   $$('#v-board .card').forEach(c=>{const r=$('.row[data-col]',c),col=r.dataset.col,i=+r.dataset.i;
     c.oncontextmenu=e=>{e.preventDefault();openCardMenu(col,i,e.clientX||e.clientY?{x:e.clientX,y:e.clientY}:menuAnchor(col,i));};});
   $$('#v-board [data-menu]').forEach(b=>b.onclick=()=>{const [col,i]=b.dataset.menu.split(':');if(menuOn&&menuOn.col===col&&menuOn.i===+i)closeCardMenu(true);else openCardMenu(col,+i,menuAnchor(col,+i));});
-  $$('#v-board [data-add]').forEach(b=>b.onclick=()=>openNewTask(b.dataset.add,`#v-board [data-add="${b.dataset.add}"]`));
   $$('#v-board [data-archive]').forEach(b=>b.onclick=openArchive);
   $$('#v-board [data-fold]').forEach(b=>b.onclick=()=>{wontDoOpen=!wontDoOpen;renderTasks();const f=$('#v-board [data-fold]');if(f)f.focus();}); // BL-113
   if(TOKEN)bindMoves();
@@ -714,6 +798,7 @@ function bind(){
 /* ---------------- any .specs/ file, rendered as written ---------------- */
 function metaLine(m){return ['fileID','version','lastUpdated'].filter(k=>m&&m[k]!==undefined).map(k=>`${k}: ${m[k]}`).join(' · ');}
 async function renderFile(path){
+  const mk=markItem;markItem=null; // BL-223: taken once, so a draw that ends early leaves nothing to scroll to later
   let src=null;const pj=PROJECT; // callers below draw only if the page still shows this project (BL-054)
   if(path in DATA.files)try{src=await getText('.specs/'+path);}catch(e){if(e.status!==404){if(PROJECT===pj&&curView==='file'&&curFile===path){$('#fmBox').innerHTML='';$('#fileBody').innerHTML=`<p class="note">${esc(e.message)}</p>`;}return;}}
   if(PROJECT!==pj||curView!=='file'||curFile!==path)return;
@@ -724,6 +809,7 @@ async function renderFile(path){
   $('#fmBox').innerHTML=fm?`<div class="gh">Front matter <span class="cnt" translate="no">.specs/${esc(path)}</span>${ed}</div><div class="box"><pre class="raw" translate="no">${esc(fm)}</pre></div>`
     :`<div class="gh"><span class="cnt" translate="no">.specs/${esc(path)}</span>${ed}</div>`;
   $('#fileBody').innerHTML=isYaml?`<pre translate="no">${esc(src)}</pre>`:md(body);
+  showMarked($('#fileBody'),path,mk); // BL-223: a Linked items entry opened this page
 }
 const gone=goneHtml; // one definition of the "no longer exists" markup: ui/route.js
 
@@ -748,11 +834,13 @@ function renderExplorer(){
 /* Security: both files in security/, each rendered as written. */
 const secShown=new Set(); // security files this page has shown, so a deletion can be named
 async function renderSecurity(){
+  const mk=markItem;markItem=null; // BL-223
   const pj=PROJECT,paths=['security/threat-model.md','security/security-decisions.md'].filter(p=>p in DATA.files||secShown.has(p));
   const parts=await Promise.all(paths.map(p=>!(p in DATA.files)?Promise.resolve(gone('.specs/'+p)):getText('.specs/'+p).then(src=>(PROJECT===pj&&secShown.add(p),
     `<div class="gl"><div class="gh" translate="no">${esc(p)} <span class="cnt" translate="no">${esc(metaLine(DATA.files[p]))}</span></div></div><div class="md doc doc-gap">${md(splitFm(src).body)}</div>`),
     e=>`<p class="note">${esc(e.message)}</p>`)));
-  if(PROJECT===pj&&curView==='security')$('#secBody').innerHTML=parts.join('')||'<div class="box"><div class="empty">No files in <span class="mono" translate="no">.specs/security/</span>.</div></div>';
+  if(PROJECT===pj&&curView==='security'){$('#secBody').innerHTML=parts.join('')||'<div class="box"><div class="empty">No files in <span class="mono" translate="no">.specs/security/</span>.</div></div>';
+    if(mk)showMarked($('#secBody'),mk.file,mk);} // BL-223
 }
 
 /* ---------------- automation: generated files, read as they are ---------------- */
@@ -921,38 +1009,43 @@ const cardMenu=$('#cardMenu');let menuOn=null; // {col,i} while open
 const cardRow=(col,i)=>$(`#v-board .row[data-col="${col}"][data-i="${i}"]`);
 const dotsBtn=(col,i)=>$(`#v-board .card [data-menu="${col}:${i}"]`);
 const KEYS={'Alt+→':'Alt+ArrowRight','Alt+←':'Alt+ArrowLeft','Alt+↑':'Alt+ArrowUp','Alt+↓':'Alt+ArrowDown'};
+const MAC=/Mac|iPhone|iPad/.test(navigator.platform); // the shortcut as this keyboard prints it: ⌥→ on a Mac, Alt+→ elsewhere
+const doItPrompt=id=>`Do ${id} from .specs/planning/tasks.md. Move it to Review when it is ready for me.`;
+/* BL-226 (REQ-002.H.85): groups of items, a thin line between them. Backlog and Current Sprint: the lanes the move
+   table allows, then top / up / down within the lane, then the prompt, then details and the ID. */
 function menuItems(col,i){
-  const t=DATA.tasks[col][i],n=DATA.tasks[col].length,it=[];
-  if(TOKEN&&col==='review'){ // BL-113: the reviewed exits first
-    if(!t.approved)it.push({label:'Approve',fn:()=>{openTask(col,i);review(col,i,'approve',{});}});
-    it.push({label:'Send back…',fn:()=>{openTask(col,i);openSendBack('');}});
+  const t=DATA.tasks[col][i],g=[];
+  if(TOKEN&&col==='review'){ // BL-113: the reviewed exits first; D16: a Review card leaves only by Send back
+    const r=[];if(!t.approved)r.push({label:'Approve',fn:()=>{openTask(col,i);review(col,i,'approve',{});}});
+    r.push({label:'Send back…',fn:()=>{openTask(col,i);openSendBack('');}});g.push(r);
   }
   if(TOKEN&&canMove(col,col)){
-    const right=laneBy(col,1),left=laneBy(col,-1),to=col==='review'?[]:moves()[col].filter(c=>COLS[c]&&DATA.tasks[c]); // D16: a Review card leaves only by Send back
-    if(to.length)it.push({head:'Move to'});
-    to.forEach(c=>{it.push({label:COLS[c],hint:c===right?'Alt+→':c===left?'Alt+←':'',fn:()=>move(col,i,c,DATA.tasks[c].length)});it.push({label:COLS[c]+', top',fn:()=>move(col,i,c,0)});});
-    if(i>0)it.push({label:'Move up',hint:'Alt+↑',fn:()=>move(col,i,col,i-1)});
-    if(i<n-1)it.push({label:'Move down',hint:'Alt+↓',fn:()=>move(col,i,col,i+1)});
+    const right=laneBy(col,1),left=laneBy(col,-1),free=col!=='review';
+    if(free)g.push(moves()[col].filter(c=>COLS[c]&&DATA.tasks[c]).map(c=>({label:'Move to '+COLS[c],hint:c===right?'Alt+→':c===left?'Alt+←':'',fn:()=>move(col,i,c,DATA.tasks[c].length)})));
+    const up=near(col,i,-1),down=near(col,i,1),w=[]; // BL-222: past cards the filter hides
+    if(free&&up>=0)w.push({label:'Move to top',fn:()=>move(col,i,col,0)});
+    if(up>=0)w.push({label:'Move up',hint:'Alt+↑',fn:()=>move(col,i,col,up)});
+    if(down>=0)w.push({label:'Move down',hint:'Alt+↓',fn:()=>move(col,i,col,down)});
+    g.push(w);
+    if(free)g.push([{label:'Copy "Do it" prompt',fn:()=>copyText(doItPrompt(t.id))}]);
   }
-  it.push({label:'Open details',fn:()=>openTask(col,i)});
-  it.push({label:'Copy ID',fn:()=>copyText(t.id)});
-  return it;
+  g.push([{label:'Open details',fn:()=>openTask(col,i)},{label:'Copy ID',fn:()=>copyText(t.id)}]);
+  return g.filter(x=>x.length);
 }
-/* Under the card's ⋯ button, its right edges aligned. */
-function menuAnchor(col,i){const r=(dotsBtn(col,i)||cardRow(col,i)).getBoundingClientRect();return {x:r.right,y:r.bottom+4,right:true};}
+/* Under the card's Move link or ⋯ button, its right edges aligned; `top` lets the menu open above it. */
+function menuAnchor(col,i){const r=(dotsBtn(col,i)||cardRow(col,i)).getBoundingClientRect();return {x:r.right,y:r.bottom+4,top:r.top-4,right:true};}
 function openCardMenu(col,i,at){
   if(!DATA||!DATA.tasks||!DATA.tasks[col]||!DATA.tasks[col][i])return;
   closeCardMenu(false);hideTip();
-  const items=menuItems(col,i),acts=items.filter(x=>!x.head);
-  cardMenu.innerHTML=items.map(x=>x.head?`<div class="mh" role="presentation">${esc(x.head)}</div>`
-    :`<button type="button" role="menuitem"${x.hint?` aria-keyshortcuts="${KEYS[x.hint]}"`:''}>${esc(x.label)}${x.hint?`<span class="hint">${esc(x.hint)}</span>`:''}</button>`).join('');
+  const groups=menuItems(col,i),acts=groups.flat();
+  cardMenu.innerHTML=groups.map(g=>g.map(x=>`<button type="button" role="menuitem"${x.hint?` aria-keyshortcuts="${KEYS[x.hint]}"`:''}>${esc(x.label)}${x.hint?`<span class="hint">${esc(MAC?x.hint.replace('Alt+','⌥'):x.hint)}</span>`:''}</button>`).join('')).join('<div class="ms" role="separator"></div>');
   $$('[role=menuitem]',cardMenu).forEach((b,k)=>b.onclick=()=>{closeCardMenu(true);acts[k].fn();});
   menuOn={col,i};
   const btn=dotsBtn(col,i);if(btn)btn.setAttribute('aria-expanded','true');
   cardMenu.hidden=false;
   const w=cardMenu.offsetWidth,h=cardMenu.offsetHeight,m=8;
   cardMenu.style.left=Math.max(m,Math.min(at.right?at.x-w:at.x,innerWidth-w-m))+'px';
-  cardMenu.style.top=Math.max(m,Math.min(at.y,innerHeight-h-m))+'px';
+  cardMenu.style.top=Math.max(m,at.y+h>innerHeight-m&&at.top!==undefined?at.top-h:Math.min(at.y,innerHeight-h-m))+'px'; // below, or above the opener when there is no room
   $('[role=menuitem]',cardMenu).focus();
 }
 /* Close; `refocus` puts focus back on the card. A redraw closes it too (renderTasks), the card refocused through focusKey(). */
@@ -972,6 +1065,18 @@ cardMenu.addEventListener('keydown',e=>{
 cardMenu.addEventListener('mousedown',e=>e.preventDefault()); // a press inside keeps focus in the menu: Safari and Firefox do not focus a pressed button, and a blur would close it before the click
 cardMenu.addEventListener('focusout',e=>{if(!cardMenu.contains(e.relatedTarget))closeCardMenu(false);});
 document.addEventListener('click',e=>{if(!cardMenu.hidden&&!(e.target.closest&&e.target.closest('#cardMenu,[data-menu]')))closeCardMenu(false);});
+
+/* ---------------- the Tasks filter bar (BL-222, REQ-002.H.82) ----------------
+   In index.html, outside #boardMode, so a redraw never rebuilds the input. Escape clears it and goes no further. */
+tFilter.oninput=()=>{fText=tFilter.value.trim().toLowerCase();renderTasks();};
+tFilter.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(tFilter.value){tFilter.value='';fText='';renderTasks();}}};
+checkRadio($(`#tView [data-v="${tView}"]`));
+bindRadios($('#taskBar'),(key,btn)=>{
+  checkRadio(btn);
+  if(key==='pick')fPick=btn.dataset.v;
+  else{tView=btn.dataset.v;try{localStorage.setItem('sp-tasks-view',tView);}catch(e){}}
+  renderTasks();
+});
 
 /* ---------------- palette + keys ---------------- */
 const palVeil=$('#palVeil'),palIn=$('#palIn'),palList=$('#palList');
@@ -1003,38 +1108,78 @@ document.addEventListener('keydown',e=>{
 /* ---------------- task moves (BL-053) ----------------
    A move is one line of planning/tasks.md cut and pasted unchanged; the server does it and
    answers with the new file hash and the fresh payload. Completed rows never move. */
-let dragging=null,moving=false,hinted=false; // hinted: the Completed toast once per drag (D15)
+let dragging=null,moving=false,hinted=false; // dragging: {col,i,id}; hinted: the Completed toast once per drag (D15)
+let dropLane=null,held; // the lane with the ring; held: the paths of a live reload that waits for the drag to end (undefined: none)
 /* D15: why a card cannot go to Completed from the page, said once per gesture instead of a silent refusal. */
 const COMPLETED_HINT='Nothing moves to Completed from here. Approve the card in Review, then tell your agent to wrap it up: it writes the Completed entry.';
+const HELD_MSG='planning/tasks.md changed on disk while you held the card. Nothing was moved.';
+/* BL-227 (REQ-002.H.86): the one place a pointer at height y means in lane g, for the line and for the drop.
+   Among the lane's visible cards without the dragged one: right after the last whose middle is above y, or before
+   the first; the lane's end when it shows none. `at` is the index in the unfiltered lane with the dragged row out. */
+function dropPlace(g,y){
+  const to=g.dataset.col,src=dragging,own=to===src.col;
+  const others=DATA.tasks[to].map((_,j)=>j).filter(j=>!(own&&j===src.i));
+  const cards=$$('.row[data-col]',g).filter(r=>!(own&&+r.dataset.i===src.i));
+  if(src.col==='review'&&!own)return {at:0,after:null,cards}; // D16: a Send back lands first, wherever the pointer is
+  let after=null;
+  cards.forEach(r=>{const b=r.parentNode.getBoundingClientRect();if(b.top+b.height/2<y)after=r;});
+  const at=!cards.length?others.length:after?others.indexOf(+after.dataset.i)+1:others.indexOf(+cards[0].dataset.i);
+  return {at,after,cards,same:own&&(after?+after.dataset.i:-1)===near(src.col,src.i,-1)}; // same: where it already is
+}
+/* The ring on lane g (null: none) and the line where the card would land, one element in the lane's box. */
+function showDrop(g,y){
+  if(dropLane&&dropLane!==g)dropLane.classList.remove('drop');
+  dropLane=g;let line=$('#boardMode .dline');
+  if(!g||y===undefined){if(line)line.remove();if(g)g.classList.add('drop');return;}
+  g.classList.add('drop');
+  const box=$('.box',g),p=dropPlace(g,y),c=p.after&&p.after.parentNode,last=p.cards.length?p.cards[p.cards.length-1].parentNode:null;
+  if(!line){line=document.createElement('div');line.className='dline';line.setAttribute('aria-hidden','true');}
+  if(line.parentNode!==box)box.appendChild(line);
+  const top=c?c.offsetTop+c.offsetHeight+1.5:0,end=Math.max(box.clientHeight,last?last.offsetTop+last.offsetHeight:0)-3; // in the gap; never past the box's end, so nothing scrolls
+  line.style.top=Math.max(0,Math.min(top,end))+'px';
+}
+function endDrag(){
+  $$('#v-board .row.drag').forEach(r=>r.classList.remove('drag'));$('#boardMode').classList.remove('dragging');
+  showDrop(null);dragging=null;
+  if(held!==undefined){const p=held;held=undefined;refresh(p);} // the reload that waited
+}
 function bindMoves(){
   $$('#v-board .row[draggable="true"]').forEach(r=>{
-    r.ondragstart=e=>{dragging={col:r.dataset.col,i:+r.dataset.i};e.dataTransfer.setData('text/plain',DATA.tasks[dragging.col][dragging.i].id);e.dataTransfer.effectAllowed='move';r.classList.add('drag');hinted=false;};
-    r.ondragend=()=>{r.classList.remove('drag');dragging=null;$$('.gl.drop').forEach(g=>g.classList.remove('drop'));};
-  });
-  // Drop targets (BL-TB-11): every lane; a drop lands only where the move table lets the dragged row go.
-  $$('#v-board .gl[data-col]').forEach(g=>{
-    g.ondragenter=()=>{if(dragging&&g.dataset.col==='completed'&&!canMove(dragging.col,'completed')&&!hinted){hinted=true;toast(COMPLETED_HINT);}}; // D15
-    g.ondragover=e=>{if(!dragging||!canMove(dragging.col,g.dataset.col))return;e.preventDefault();e.dataTransfer.dropEffect='move';g.classList.add('drop');};
-    g.ondragleave=e=>{if(!g.contains(e.relatedTarget))g.classList.remove('drop');};
-    g.ondrop=e=>{
-      if(!dragging||!canMove(dragging.col,g.dataset.col))return;e.preventDefault();g.classList.remove('drop');
-      const to=g.dataset.col,src=dragging;dragging=null;
-      // Position among the target's rows once the dragged row is out of the way.
-      const others=DATA.tasks[to].map((_,j)=>j).filter(j=>!(to===src.col&&j===src.i));
-      const card=e.target.closest&&e.target.closest('.card'),over=card&&card.querySelector('.row[data-col]');
-      let at=others.length;
-      if(over&&over.dataset.col===to){const j=+over.dataset.i,k=others.indexOf(j);if(k>=0){const b=over.getBoundingClientRect();at=k+(e.clientY>b.top+b.height/2?1:0);}}
-      if(src.col==='review'&&to!==src.col)review(src.col,src.i,'sendBack',{note:''}); // D16: out of Review only by Send back, so the Approved state ends with a marker
-      else move(src.col,src.i,to,at);
-    };
+    r.ondragstart=e=>{const col=r.dataset.col,i=+r.dataset.i,id=DATA.tasks[col][i].id;dragging={col,i,id};e.dataTransfer.setData('text/plain',id);e.dataTransfer.effectAllowed='move';hinted=false;
+      // just after dragstart: a change to the page inside the event can cancel the drag in Chrome
+      setTimeout(()=>{if(!dragging||dragging.id!==id)return;r.classList.add('drag');$('#boardMode').classList.add('dragging');showDrop(r.closest('.gl'));},0);};
+    r.ondragend=endDrag;
   });
 }
+/* Drop targets: the board, so the gaps between lanes and cards belong to the lane last under the pointer and nothing flickers. */
+const boardEl=$('#boardMode');
+boardEl.ondragover=e=>{
+  if(!dragging)return;
+  const g=(e.target.closest&&e.target.closest('.gl[data-col]'))||dropLane;
+  if(!g||!canMove(dragging.col,g.dataset.col)){ // a lane the move table refuses: no ring, no line, no drop
+    if(g&&g.dataset.col==='completed'&&!hinted){hinted=true;toast(COMPLETED_HINT);} // D15
+    showDrop(null);return;
+  }
+  e.preventDefault();e.dataTransfer.dropEffect='move';showDrop(g,e.clientY);
+};
+document.addEventListener('dragend',endDrag); // also when the dragged row itself is gone
+boardEl.ondragleave=e=>{if(dragging&&!boardEl.contains(e.relatedTarget))showDrop(null);};
+boardEl.ondrop=e=>{
+  const g=dropLane,src=dragging;if(!src||!g||!canMove(src.col,g.dataset.col))return;
+  e.preventDefault();
+  const to=g.dataset.col,p=dropPlace(g,e.clientY),stale=held!==undefined&&(held===null||held.includes(TASKS_FILE));
+  endDrag();
+  if(stale){toast(HELD_MSG);return;} // tasks.md changed under the held card: the place was counted on an old board
+  if(p.same)return; // dropped where it was
+  if(src.col==='review'&&to!==src.col)review(src.col,src.i,'sendBack',{note:''}); // D16: out of Review only by Send back, so the Approved state ends with a marker
+  else move(src.col,src.i,to,p.at);
+};
 /* Alt+arrows (BL-053): up/down reorder; left/right go to the end of the nearest lane on that side that the table allows (BL-TB-11). */
 function altMove(r,e){
   if(!e.altKey||e.metaKey||e.ctrlKey||!r.draggable)return;
-  const col=r.dataset.col,i=+r.dataset.i,n=DATA.tasks[col].length;
+  const col=r.dataset.col,i=+r.dataset.i,up=near(col,i,-1),down=near(col,i,1); // BL-222: the visible neighbours
   const lane=e.key==='ArrowRight'?laneBy(col,1):e.key==='ArrowLeft'?laneBy(col,-1):null;
-  const go2={ArrowUp:i>0&&[col,i-1],ArrowDown:i<n-1&&[col,i+1],ArrowRight:!!lane&&[lane,DATA.tasks[lane].length],ArrowLeft:!!lane&&[lane,DATA.tasks[lane].length]}[e.key];
+  const go2={ArrowUp:up>=0&&[col,up],ArrowDown:down>=0&&[col,down],ArrowRight:!!lane&&[lane,DATA.tasks[lane].length],ArrowLeft:!!lane&&[lane,DATA.tasks[lane].length]}[e.key];
   if(go2===undefined)return;
   e.preventDefault();
   if(go2&&col==='review'&&go2[0]!==col)review(col,i,'sendBack',{note:''}); // D16
@@ -1059,9 +1204,11 @@ async function move(col,i,toSection,toIndex,isUndo,asked){
   moving=false;
   if(p!==PROJECT)return; // the page switched projects while the move was in flight
   if(r.status===200){
-    wrote(['.specs/planning/tasks.md'],body.specs);await apply(body.specs,['.specs/planning/tasks.md']);
+    wrote(['.specs/planning/tasks.md'],body.specs);await apply(body.specs,['.specs/planning/tasks.md'],true);
     const j=DATA.tasks[toSection].findIndex(x=>x.id===t.id);
+    if(j>=0&&filtering()&&!shown(DATA.tasks[toSection][j]))clearFilter(true); // BL-222: the moved card stays in sight
     const el=$(`#v-board .row[data-col="${toSection}"][data-i="${j}"]`);if(el)el.focus();
+    glide(); // BL-227: last, after the redraws and the focus
     const msg=col===toSection?`${t.id} moved within ## ${COLS[col]} in planning/tasks.md`:`${t.id} moved from ## ${COLS[col]} to ## ${COLS[toSection]} in planning/tasks.md`;
     toast(msg,isUndo?null:{label:'Undo',fn:()=>{const k=DATA.tasks[toSection].findIndex(x=>x.id===t.id);if(k>=0)move(toSection,k,body.from,body.fromIndex,true);}});
   }else if(r.status===409){
@@ -1121,16 +1268,23 @@ $('#busyGo').onclick=()=>{const go=busyGo;busyGo=null;busyFrom=null;busyVeil.cla
    The server appends one row, `| <ID> | <description> |`, to the chosen section and picks the ID.
    The description goes as typed; a refusal is shown in the form with what was typed kept. */
 const taskVeil=$('#taskVeil'),taskIn=$('#taskIn');
-let taskSection='backlog',adding=false,taskFrom=null; // taskFrom: the opener, as a selector, since a lane button is redrawn (BL-TB-05)
+let taskSection='backlog',adding=false,taskSel={type:'feat',priority:'P2'};
 function taskError(m){const e=$('#taskErr');e.textContent=m||'';e.hidden=!m;}
+/* BL-225 (REQ-002.H.84): one New task button in the top bar, on the Tasks view of a project with a tasks.md; none with --read-only. */
+function syncNew(){$('#newTask').hidden=!(TOKEN&&curView==='board'&&DATA&&DATA.project&&DATA.tasks);}
 /* The ID the server would give now, from the last payload; a suggestion, the write picks the ID (BL-TB-05). */
 function taskHint(){const n=DATA&&DATA.tasks&&DATA.tasks.nextIds;$('#taskNext').textContent=n?n[taskSection]:'';$('#taskNextWrap').hidden=!n;}
-function openNewTask(section,from){if(!TOKEN||!DATA||!DATA.tasks||!ADDABLE[section])return;hideTip();taskIn.value='';taskError('');taskSection=section;taskFrom=from;$('#taskLane').textContent=COLS[section];taskHint();taskFields();taskVeil.classList.add('open');setTimeout(()=>taskIn.focus(),50);}
-/* BL-125: Priority and Type, both None, for a typed lane; nothing for a plain one. */
-function taskFields(){const f=$('#taskFields'),typed=shapeOf(taskSection)==='typed';f.innerHTML=typed?radios('ntPri','priority','Priority',PRIORITIES,'')+radios('ntType','type','Type',TYPES,''):'';f.hidden=!typed;bindRadios(f,(key,b)=>checkRadio(b));}
-const taskValue=id=>{const b=$(`#${id} [aria-checked="true"]`);return b?b.dataset.v:'';};
-function focusOpener(){const b=(taskFrom&&$(taskFrom))||$('#v-board [data-add]');if(b)b.focus();}
-function closeNewTask(){if(!taskVeil.classList.contains('open')||adding)return;taskVeil.classList.remove('open');focusOpener();}
+function openNewTask(){if(!TOKEN||!DATA||!DATA.tasks)return;hideTip();taskIn.value='';taskError('');taskSection='backlog';taskSel={type:'feat',priority:'P2'};taskHint();taskFields();taskVeil.classList.add('open');setTimeout(()=>taskIn.focus(),50);}
+/* Lane always; Type and Priority only where the chosen lane's table has those columns (BL-125). The Type buttons
+   show full words and the request carries the file's `feat`, `bug`, `chore`. A lane change keeps the other choices. */
+const TYPE_NAMES={feat:'Feature',bug:'Bug',chore:'Chore','':'None'},LANE_NAMES={backlog:COLS.backlog,currentSprint:COLS.currentSprint};
+function taskFields(){
+  const f=$('#taskFields'),typed=shapeOf(taskSection)==='typed',had=f.contains(document.activeElement)&&document.activeElement.id;
+  f.innerHTML=radios('ntLane','section','Lane',Object.keys(LANE_NAMES),taskSection,LANE_NAMES)+(typed?radios('ntType','type','Type',[...TYPES,''],taskSel.type,TYPE_NAMES)+radios('ntPri','priority','Priority',PRIORITIES,taskSel.priority):'');
+  bindRadios(f,(key,b)=>{checkRadio(b);if(key!=='section'){taskSel[key]=b.dataset.v;return;}taskSection=b.dataset.v;taskHint();taskFields();});
+  if(had)(document.getElementById(had)||$('#ntLane [aria-checked="true"]')).focus(); // a redraw keeps focus on the same button
+}
+function closeNewTask(){if(!taskVeil.classList.contains('open')||adding)return;taskVeil.classList.remove('open');$('#newTask').focus();}
 async function addTask(){
   if(adding)return;
   if(!taskIn.value.trim()){taskError('Type a description for the task.');taskIn.focus();return;}
@@ -1138,7 +1292,7 @@ async function addTask(){
   adding=true;$('#taskGo').disabled=true;taskError('');
   let r,body={};
   try{
-    r=await fetch('/api/tasks/new?'+pq(),{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-SpecPilot-Token':TOKEN,'If-Match':DATA.tasks.sha256},body:JSON.stringify({description:taskIn.value,section,...(shapeOf(section)==='typed'?{priority:taskValue('ntPri'),type:taskValue('ntType')}:{})})});
+    r=await fetch('/api/tasks/new?'+pq(),{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json','X-SpecPilot-Token':TOKEN,'If-Match':DATA.tasks.sha256},body:JSON.stringify({description:taskIn.value,section,...(shapeOf(section)==='typed'?taskSel:{})})});
     body=await r.json().catch(()=>({}));
   }catch(e){r=null;}
   adding=false;$('#taskGo').disabled=false;
@@ -1146,10 +1300,11 @@ async function addTask(){
   if(p!==PROJECT)return;
   if(r.status===200){
     taskVeil.classList.remove('open');
-    wrote(['.specs/planning/tasks.md'],body.specs);await apply(body.specs,['.specs/planning/tasks.md']);
-    focusOpener(); // what closing the inspector returns to
+    wrote(['.specs/planning/tasks.md'],body.specs);await apply(body.specs,['.specs/planning/tasks.md'],true);
+    $('#newTask').focus(); // what closing the inspector returns to
     openTask(section,body.index);
     const el=$(`#v-board .row[data-col="${section}"][data-i="${body.index}"]`);if(el)el.scrollIntoView({block:'nearest'});
+    glide(); // the cards the new one pushed slide to their places
     toast(`${body.id} added to ## ${COLS[section]} in planning/tasks.md`);
     return;
   }
@@ -1157,7 +1312,7 @@ async function addTask(){
   taskError(body.error||`The task was not added (HTTP ${r.status}).`);taskIn.focus();
 }
 taskIn.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();addTask();}}; // a row cannot hold a line break: Enter adds, never breaks the line
-$('#taskCancel').onclick=closeNewTask;
+$('#taskCancel').onclick=closeNewTask;$('#newTask').onclick=openNewTask;
 taskVeil.onclick=e=>{if(e.target===taskVeil)closeNewTask();};
 $('#taskForm').onsubmit=e=>{e.preventDefault();addTask();};
 
@@ -1330,7 +1485,7 @@ function focusKey(el){
   const row=el.closest&&el.closest('.row[data-col][data-i]');
   if(menuOn&&cardMenu.contains(el)){const t=DATA.tasks&&DATA.tasks[menuOn.col][menuOn.i];return {row:menuOn.col,id:t?t.id:null,i:menuOn.i};} // BL-TB-11: the open menu's card
   if(row){const t=DATA.tasks&&DATA.tasks[row.dataset.col][+row.dataset.i];return {row:row.dataset.col,id:t?t.id:null,i:+row.dataset.i};}
-  for(const a of ['data-open','data-file','data-add','data-archive','data-menu'])if(el.hasAttribute&&el.hasAttribute(a))return {sel:`[${a}="${CSS.escape(el.getAttribute(a))}"]`};
+  for(const a of ['data-open','data-file','data-archive','data-menu'])if(el.hasAttribute&&el.hasAttribute(a))return {sel:`[${a}="${CSS.escape(el.getAttribute(a))}"]`};
   if(el.id)return {sel:'#'+CSS.escape(el.id)};
   return null;
 }
@@ -1348,7 +1503,9 @@ function refocus(key){
   if(el)el.focus({preventScroll:true});
 }
 let refreshing=Promise.resolve();
-function refresh(paths){refreshing=refreshing.then(()=>redraw(paths)).catch(()=>{});}
+function refresh(paths){
+  if(dragging){held=held===undefined?paths:held&&paths?[...held,...paths]:null;return;} // BL-227: a reload waits for the drag to end
+  refreshing=refreshing.then(()=>redraw(paths)).catch(()=>{});}
 async function redraw(paths){
   let d;const p=PROJECT;
   try{const r=await fetch('/api/specs?'+pq(),{cache:'no-store'});if(!r.ok)return;d=await r.json();}catch(e){return;} // server gone: keep what is shown
@@ -1358,10 +1515,41 @@ async function redraw(paths){
   if(paths&&paths.length&&paths.every(p=>p==='.specs/planning/tasks.md')&&DATA&&DATA.tasks&&d.tasks&&d.tasks.sha256===DATA.tasks.sha256)return;
   await apply(d,paths);document.documentElement.dataset.rev=+(document.documentElement.dataset.rev||0)+1; // live reloads drawn: the browser tests wait on it
 }
-/* Draw a fresh /api/specs payload in place: same route, scroll, inspector, selection and focus. */
-async function apply(d,paths){
-  (paths||Object.keys(fileCache)).forEach(p=>{delete fileCache[p];});
-  const key=focusKey(document.activeElement);
+/* BL-227: where the board's cards are, by ID (a repeated ID is left out), and whether each is in sight. */
+function places(){
+  if(curView!=='board'||!DATA||!DATA.tasks)return null;
+  const m=new Map(),dup=new Set(),clip=boardEl.getBoundingClientRect();
+  $$('#boardMode .card').forEach(el=>{const r=$('.row[data-col]',el),t=DATA.tasks[r.dataset.col][+r.dataset.i];if(!t)return;
+    if(m.has(t.id)){dup.add(t.id);return;}
+    const b=el.getBoundingClientRect(),x=el.parentNode.getBoundingClientRect();
+    m.set(t.id,{el,b,col:r.dataset.col,vis:b.bottom>Math.max(0,clip.top,x.top)&&b.top<Math.min(innerHeight,clip.bottom,x.bottom)&&b.width>0});});
+  dup.forEach(id=>m.delete(id));return m;
+}
+let glideFrom=null;
+const GLIDE={duration:340,easing:'cubic-bezier(.2,.8,.2,1)'};
+/* After a redraw: each card that is or was in sight glides from its old place to its new one. Within a lane the
+   card itself moves; between lanes (a lane clips its cards) a copy flies in a fixed layer above the board. */
+function glide(){
+  const before=glideFrom;glideFrom=null;
+  if(!before||matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+  const now=places();if(!now)return;
+  now.forEach((a,id)=>{const o=before.get(id);if(!o||!(o.vis||a.vis))return;
+    const dx=o.b.left-a.b.left,dy=o.b.top-a.b.top;if(Math.abs(dx)<1&&Math.abs(dy)<1)return;
+    const from={transform:`translate(${dx}px,${dy}px)`},to={transform:'none'};
+    if(o.col===a.col){a.el.animate([from,to],GLIDE);return;}
+    const layer=document.createElement('div'),c=a.el.cloneNode(true);
+    layer.className='board fly'+(tView==='list'?' list':'');layer.setAttribute('aria-hidden','true');layer.inert=true;
+    c.style.cssText=`position:absolute;margin:0;left:${a.b.left}px;top:${a.b.top}px;width:${a.b.width}px;height:${a.b.height}px`;
+    layer.appendChild(c);document.body.appendChild(layer);a.el.classList.add('flown');
+    const an=c.animate([from,to],GLIDE),done=()=>{layer.remove();a.el.classList.remove('flown');};an.onfinish=done;an.oncancel=done;
+  });
+}
+/* Draw a fresh /api/specs payload in place: same route, scroll, inspector, selection and focus. `later`: the
+   caller redraws or focuses once more and then calls glide() itself, since the glide must start last. */
+async function apply(d,paths,later){
+  glideFrom=places();
+  (paths||Object.keys(fileCache)).forEach(p=>{delete fileCache[p];});linkIdx=null; // BL-223: the index goes with the cache
+  const key=focusKey(document.activeElement),listTop=$('#boardMode').scrollTop; // BL-222: List view's one scroll box
   const scroll=$('#content').scrollTop,ib0=insp.querySelector('.ib2'),inspScroll=ib0?ib0.scrollTop:0;
   const lanes=$$('#boardMode .gl[data-col] .box').map(b=>[b.closest('.gl').dataset.col,b.scrollTop]); // BL-TB-03: each lane's own scroll
   const was=inspOpen;
@@ -1383,8 +1571,10 @@ async function apply(d,paths){
   if(was&&was.kind==='file'&&(!paths||paths.includes(was.path)))await openFile(was.path,true);
   $('#content').scrollTop=scroll;
   lanes.forEach(([c,top])=>{const b=$(`#boardMode .gl[data-col="${c}"] .box`);if(b)b.scrollTop=top;});
+  $('#boardMode').scrollTop=listTop;
   const ib=insp.querySelector('.ib2');if(ib)ib.scrollTop=inspScroll;
   refocus(key);
+  if(!later)glide();
 }
 let es=null;
 function listen(missed){
@@ -1413,7 +1603,7 @@ async function switchProject(n,keepRoute){
 /* Draw project PROJECT from payload d: the tail of a switch, also used with the payload an open returns (BL-067). */
 function showProject(d,keepRoute){
   busyVeil.classList.remove('open');busyGo=null;busyFrom=null; // BL-127: a dialog never outlives its project
-  Object.keys(fileCache).forEach(k=>{delete fileCache[k];});secShown.clear();
+  Object.keys(fileCache).forEach(k=>{delete fileCache[k];});secShown.clear();linkIdx=null;markItem=null;clearFilter(false); // BL-222, BL-223: the filter and the links belong to their project
   DATA=d;selected=null;setRegenNote([]);cursorNote="";cursorOpen=false; // BL-194: a refusal or Compare belongs to its project
   renderAll();listen();
   if(keepRoute)route();else go('overview');

@@ -38,9 +38,15 @@ const idOf = (row: string) => row.split('|')[1].trim();
 /** The row button for section/index on the board. */
 const row = (page: Page, col: string, i: number) => page.locator(`#boardMode .row[data-col="${col}"][data-i="${i}"]`);
 const archive = () => readFileSync(join(env.project, '.specs', 'planning', 'tasks-archive.md'), 'utf-8');
-/** The `+ Add` button in a lane's header (BL-TB-05). */
-const laneAdd = (page: Page, col: string) => page.locator(`#boardMode .gl[data-col="${col}"] .gh [data-add="${col}"]`);
-const focusOn = (page: Page, col: string) => page.waitForFunction(c => document.activeElement?.matches(`#boardMode [data-add="${c}"]`) ?? false, col);
+/** Opens the New task dialog from the top bar and chooses the lane (BL-225); the cursor ends in Description. */
+const newTask = async (page: Page, col: string) => {
+  await page.click('#newTask');
+  await page.waitForFunction(() => document.activeElement?.id === 'taskIn');
+  if (col !== 'backlog') { await page.click(`#ntLane [data-v="${col}"]`); await page.focus('#taskIn'); }
+};
+const focusNew = (page: Page) => page.waitForFunction(() => document.activeElement?.id === 'newTask');
+/** The shortcut prefix the menu prints on this machine (BL-226). */
+const altKey = (page: Page) => page.evaluate(() => (/Mac|iPhone|iPad/.test(navigator.platform) ? '⌥' : 'Alt+'));
 
 browserTest('Alt+ArrowRight moves a Backlog row to Current Sprint as one line, and the toast Undo puts the file back byte for byte', b, async open => {
   const { page } = await open(srv, '#board');
@@ -75,12 +81,12 @@ for (const section of ['backlog', 'currentSprint'] as const) {
     await waitView(page, 'v-board');
     const before = read(env.tasks());
     const id = taskMover.nextTaskId(section === 'backlog' ? 'BL' : 'CS', [before, archive()]);
-    await laneAdd(page, section).click(); // BL-TB-05: the lane's header button; the lane is the section
+    await newTask(page, section);
     await page.waitForFunction(() => document.activeElement?.id === 'taskIn');
     await page.fill('#taskIn', 'Browser suite task');
     await page.click('#taskGo');
     const heading = section === 'backlog' ? 'Backlog' : 'Current Sprint';
-    await until(() => rowsIn(read(env.tasks()), heading).includes(`| ${id} |  |  | Browser suite task |`), 'the new row on disk');
+    await until(() => rowsIn(read(env.tasks()), heading).includes(`| ${id} | feat | P2 | Browser suite task |`), 'the new row on disk');
     expect(read(env.tasks()).split('\n').length).toBe(before.split('\n').length + 1);
     await waitToast(page, new RegExp(`${id} added to ## ${heading}`));
     const index = rowsIn(read(env.tasks()), heading).length - 1;
@@ -97,7 +103,7 @@ browserTest(
     const { page } = await open(srv, '#board');
     await waitView(page, 'v-board');
     const before = read(env.tasks());
-    await laneAdd(page, 'backlog').click();
+    await newTask(page, 'backlog');
     await page.fill('#taskIn', 'a | b');
     await page.click('#taskGo');
     await page.locator('#taskErr').waitFor({ state: 'visible' });
@@ -119,7 +125,7 @@ browserTest(
       await waitView(page, 'v-board');
       const changed = read(env.tasks()).replace('# Task Tracking', '# Task Tracking\n\nEdited outside the page.');
       writeFileSync(env.tasks(), changed);
-      await laneAdd(page, 'backlog').click();
+      await newTask(page, 'backlog');
       await page.fill('#taskIn', 'Stale task');
       await page.click('#taskGo');
       await page.locator('#taskErr').waitFor({ state: 'visible' });
@@ -139,7 +145,7 @@ browserTest('--read-only has no Add or Archive buttons, no drag handles and no H
     const { page } = await open(ro, '#board');
     await waitView(page, 'v-board');
     await page.waitForFunction(n => document.querySelectorAll('#boardMode .row[data-col="completed"]').length === n, completed);
-    expect(await page.locator('#newTask').count()).toBe(0); // gone since BL-TB-05
+    expect(await page.locator('#newTask').isHidden()).toBe(true); // BL-225: in the page, shown only with the token
     expect(await page.locator('#boardMode [data-add]').count()).toBe(0); // BL-TB-05: the lane headers' Add buttons need the token
     expect(await page.locator('#boardMode [data-archive]').count()).toBe(0); // BL-TB-06: so does Archive
     expect(await page.locator('#homeBtn').isHidden()).toBe(true);
@@ -324,79 +330,69 @@ browserTest('Completed shows every row at 1280px with no Show All, and a long Co
   expect(await page.evaluate(() => document.querySelector('#content')!.scrollTop)).toBe(0);
 });
 
-// BL-TB-05: `+ Add` at the right of the Backlog and Current Sprint lane headers, in view while the rows scroll; it opens
-// the New Task dialog for its lane (title, next ID, a multi-line field that Enter submits), and focus comes back to it.
-/** [button left, top, bottom, count right, header top, header bottom] of a lane. */
-const addGeom = (page: Page, col: string) =>
-  page.evaluate(c => {
-    const gh = document.querySelector(`#boardMode .gl[data-col="${c}"] .gh`)!;
-    const b = gh.querySelector('[data-add]')!.getBoundingClientRect();
-    const h = gh.getBoundingClientRect();
-    return [b.left, b.top, b.bottom, gh.querySelector('.cnt')!.getBoundingClientRect().right, h.top, h.bottom];
-  }, col);
-
-browserTest('Add sits in the Backlog and Current Sprint lane headers, opens the dialog for its lane with the next ID, Enter adds, and focus comes back', b, async open => {
+// BL-225 (reverses D7 of BL-TB-05): one `New task` button in the top bar and no Add on any lane; the dialog picks the lane
+// (next ID, a multi-line field that Enter submits), and focus comes back to the button.
+browserTest('New task sits in the top bar on the Tasks view only, no lane has an Add, the dialog follows the lane with the next ID, Enter adds, and focus comes back', b, async open => {
   const backlog = addBacklogRows();
   const { page } = await open(srv, '#board');
   await waitView(page, 'v-board');
   await page.waitForFunction(n => document.querySelectorAll('#boardMode .row[data-col="backlog"]').length === n, backlog);
-  expect(await page.locator('#boardMode [data-add]').count()).toBe(2);
-  expect(await laneAdd(page, 'backlog').textContent()).toContain('Add');
-  expect(await laneAdd(page, 'currentSprint').getAttribute('aria-label')).toBe('Add new task to Current Sprint');
-  expect(await page.locator('#boardMode .gl[data-col="completed"] [data-add]').count()).toBe(0);
+  expect(await page.locator('#boardMode [data-add]').count()).toBe(0);
+  expect(await page.locator('.tb .right > :first-child').getAttribute('id')).toBe('newTask');
+  expect((await page.locator('#newTask').textContent())!.trim()).toBe('New task');
+  expect(await page.locator('#newTask').evaluate(e => getComputedStyle(e).backgroundColor)).toBe('rgb(255, 216, 77)'); // the review badge's yellow
   expect(await page.locator('#boardMode [data-archive]').count()).toBe(1); // BL-TB-06 (D8): Archive is always in the Completed header
-  expect(await page.locator('#newTask').count()).toBe(0);
   expect(await page.locator('#taskSec').count()).toBe(0);
   expect(await pageScrolls(page)).toBe(false);
-  for (const col of ['backlog', 'currentSprint']) {
-    const [left, top, bottom, cntRight, ghTop, ghBottom] = await addGeom(page, col);
-    expect(left).toBeGreaterThanOrEqual(cntRight); // right of the count, inside the header
-    expect(top).toBeGreaterThanOrEqual(ghTop);
-    expect(bottom).toBeLessThanOrEqual(ghBottom);
-    expect(bottom).toBeLessThanOrEqual(900);
-  }
-  const before0 = await addGeom(page, 'backlog');
-  await laneBox(page, 'backlog').evaluate(b => { b.scrollTop = b.scrollHeight; });
-  expect(await addGeom(page, 'backlog')).toEqual(before0); // the header, button included, stays put while the rows scroll
-  expect(await pageScrolls(page)).toBe(false);
+  await page.click('.srow[data-v="overview"]');
+  await waitView(page, 'v-overview');
+  expect(await page.locator('#newTask').isHidden()).toBe(true);
+  await page.click('.srow[data-v="board"]');
+  await waitView(page, 'v-board');
+  expect(await page.locator('#newTask').isVisible()).toBe(true);
   // a live reload keeps focus on the button
-  await laneAdd(page, 'backlog').focus();
+  await page.focus('#newTask');
   const lines = read(env.tasks()).split('\n');
   const sep = lines.findIndex((l, i) => i > lines.findIndex(x => x.trim() === '## Current Sprint') && /^\|---/.test(l));
   lines.splice(sep + 1, 0, '| CS-900 |  |  | Written outside the page |');
   writeFileSync(env.tasks(), lines.join('\n'));
   await page.waitForFunction(() => document.documentElement.dataset.rev === '1');
-  await focusOn(page, 'backlog');
-  // the Current Sprint button opens the dialog for its lane; the hint is the ID the server will give; Enter adds
+  await focusNew(page);
+  // Current Sprint chosen in the dialog; the hint is the ID the server will give; Enter adds with the defaults
   const before = read(env.tasks());
   const id = taskMover.nextTaskId('CS', [before, archive()]);
-  await laneAdd(page, 'currentSprint').click();
-  await page.waitForFunction(() => document.activeElement?.id === 'taskIn');
+  await newTask(page, 'currentSprint');
   expect(await page.evaluate(() => document.activeElement!.tagName)).toBe('TEXTAREA');
-  expect(await page.locator('#taskTitle').textContent()).toBe('New Task · Current Sprint');
+  expect(await page.locator('#taskTitle').textContent()).toBe('New task');
+  expect(await page.locator('#taskIn').getAttribute('placeholder')).toBe('What should your agent do?');
   expect(await page.locator('#taskNext').textContent()).toBe(id);
   await page.keyboard.type('Lane header task');
   await page.keyboard.press('Enter');
-  await until(() => rowsIn(read(env.tasks()), 'Current Sprint').includes(`| ${id} |  |  | Lane header task |`), 'the new row on disk');
+  await until(() => rowsIn(read(env.tasks()), 'Current Sprint').includes(`| ${id} | feat | P2 | Lane header task |`), 'the new row on disk');
   expect(read(env.tasks()).split('\n').length).toBe(before.split('\n').length + 1);
   await page.waitForFunction(() => document.querySelector('#insp')!.classList.contains('open'));
   expect(await page.locator('#insp .ih .id').first().textContent()).toBe(id);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('#insp')!.classList.contains('open'));
-  await focusOn(page, 'currentSprint');
-  await laneAdd(page, 'currentSprint').click(); // the hint moved on with the file
+  await focusNew(page);
+  await page.click('#newTask'); // it opens on Backlog; the hint follows the lane, and moved on with the file
   await page.waitForFunction(() => document.activeElement?.id === 'taskIn');
+  expect(await page.locator('#ntLane [aria-checked="true"]').getAttribute('data-v')).toBe('backlog');
+  expect(await page.locator('#taskNext').textContent()).toBe(taskMover.nextTaskId('BL', [read(env.tasks()), archive()]));
+  await page.click('#ntLane [data-v="currentSprint"]');
   expect(await page.locator('#taskNext').textContent()).toBe(taskMover.nextTaskId('CS', [read(env.tasks()), archive()]));
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('#taskVeil')!.classList.contains('open'));
-  await focusOn(page, 'currentSprint');
-  // Escape from a dialog opened by the Backlog button returns to it
-  await laneAdd(page, 'backlog').click();
-  await page.waitForFunction(() => document.activeElement?.id === 'taskIn');
-  expect(await page.locator('#taskTitle').textContent()).toBe('New Task · Backlog');
-  await page.keyboard.press('Escape');
+  await focusNew(page);
+  // Cancel and a click on the backdrop return to it too
+  await newTask(page, 'backlog');
+  await page.click('#taskCancel');
   await page.waitForFunction(() => !document.querySelector('#taskVeil')!.classList.contains('open'));
-  await focusOn(page, 'backlog');
+  await focusNew(page);
+  await newTask(page, 'backlog');
+  await page.mouse.click(4, 4);
+  await page.waitForFunction(() => !document.querySelector('#taskVeil')!.classList.contains('open'));
+  await focusNew(page);
   // BL-TB-06 (D8): the fixture's one-row Completed opens the Archive dialog with nothing to archive and the action disabled
   await laneArchive(page).click();
   await archOpen(page);
@@ -826,7 +822,7 @@ browserTest('the Tasks view, a task\'s details, the New Task dialog, the card me
   expect(await noSideScroll(page)).toBe(true);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('#insp')!.classList.contains('open'));
-  await laneAdd(page, 'backlog').click(); // BL-TB-05: the dialog opens from a lane header
+  await newTask(page, 'backlog');
   await page.waitForFunction(() => document.querySelector('#taskVeil')!.classList.contains('open'));
   expect(await noSideScroll(page)).toBe(true);
   await page.keyboard.press('Escape');
@@ -835,11 +831,12 @@ browserTest('the Tasks view, a task\'s details, the New Task dialog, the card me
   await page.waitForFunction(() => document.querySelector('#gIntro')!.hasAttribute('open'));
   expect(await noSideScroll(page)).toBe(true);
   expect(await pageScrolls(page)).toBe(true);
-  // BL-TB-05: the header buttons, the dialog opened from one, its empty-description error, and focus back on it
-  expect(await page.locator('#boardMode .gh [data-add]').count()).toBe(2);
-  await laneAdd(page, 'currentSprint').click();
+  // BL-225: the top bar's button inside the window, the dialog with a lane chosen, its empty-description error, and focus back on the button
+  expect(await page.locator('#boardMode .gh [data-add]').count()).toBe(0);
+  expect(await page.locator('#newTask').evaluate(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.height >= 32; })).toBe(true);
+  await newTask(page, 'currentSprint');
   await page.waitForFunction(() => document.activeElement?.id === 'taskIn');
-  expect(await page.locator('#taskTitle').textContent()).toBe('New Task · Current Sprint');
+  expect(await page.locator('#ntLane [aria-checked="true"]').textContent()).toBe('Current Sprint');
   expect(await noSideScroll(page)).toBe(true);
   await page.click('#taskGo');
   await page.locator('#taskErr').waitFor({ state: 'visible' });
@@ -847,7 +844,7 @@ browserTest('the Tasks view, a task\'s details, the New Task dialog, the card me
   expect(await noSideScroll(page)).toBe(true);
   await page.keyboard.press('Escape');
   await page.waitForFunction(() => !document.querySelector('#taskVeil')!.classList.contains('open'));
-  await focusOn(page, 'currentSprint');
+  await focusNew(page);
   expect(await noSideScroll(page)).toBe(true);
   // BL-TB-11: the ⋯ button shown without hover and inside the window; the menu open; a move from it with the Undo toast; Escape back to the card
   const dots = page.locator('#boardMode .card [data-menu="backlog:0"]');
@@ -935,22 +932,34 @@ browserTest('a card\'s menu opens by right-click, Shift+F10 and the ⋯ button; 
   const before = read(env.tasks());
   const first = rowsIn(before, 'Backlog')[0];
   const sprint = rowsIn(before, 'Current Sprint').length;
-  // Every card has the ⋯ button; at 1280px it is transparent until the card is hovered or focused.
+  // Every card has one menu button: a `Move` link, always visible, on Backlog and Current Sprint (BL-226); the ⋯ button on the
+  // other lanes, transparent at 1280px until the card is hovered or focused.
   expect(await page.locator('#boardMode .card [data-menu]').count()).toBe(await page.locator('#boardMode .row[data-col]').count());
-  const dots = page.locator('#boardMode .card [data-menu="backlog:0"]');
-  expect(await dots.evaluate(e => getComputedStyle(e).opacity)).toBe('0');
-  await row(page, 'backlog', 0).hover();
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('#boardMode .card [data-menu="backlog:0"]')!).opacity === '1');
+  expect(await page.locator('#boardMode .gl:is([data-col="backlog"],[data-col="currentSprint"]) .card .dots').count()).toBe(0);
+  expect(await page.locator('#boardMode .gl:is([data-col="review"],[data-col="completed"],[data-col="wontDo"]) .card .mv').count()).toBe(0);
+  for (const c of ['review', 'completed', 'wontDo']) expect(await page.locator(`#boardMode .gl[data-col="${c}"] .card .dots`).count()).toBe(await page.locator(`#boardMode .row[data-col="${c}"]`).count()); // ⋯ stays on the lanes a card does not leave freely
+  const dots = page.locator('#boardMode .card .mv[data-menu="backlog:0"]');
+  expect(await dots.textContent()).toBe('Move');
+  expect(await dots.getAttribute('aria-label')).toBe(`Move ${idOf(first)}`);
+  expect(await dots.evaluate(e => [getComputedStyle(e).opacity, getComputedStyle(e).textDecorationLine, +getComputedStyle(e).fontWeight >= 700])).toEqual(['1', 'underline', true]);
+  expect(await row(page, 'backlog', 0).locator('.chev').count()).toBe(0);
+  const rdots = '#boardMode .card .dots[data-menu="review:0"]';
+  expect(await page.locator(rdots).evaluate(e => getComputedStyle(e).opacity)).toBe('0');
+  await row(page, 'review', 0).hover();
+  await page.waitForFunction(q => getComputedStyle(document.querySelector(q)!).opacity === '1', rdots);
   await page.mouse.move(5, 5);
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('#boardMode .card [data-menu="backlog:0"]')!).opacity === '0');
-  await row(page, 'backlog', 0).focus();
-  await page.waitForFunction(() => getComputedStyle(document.querySelector('#boardMode .card [data-menu="backlog:0"]')!).opacity === '1');
+  await page.waitForFunction(q => getComputedStyle(document.querySelector(q)!).opacity === '0', rdots);
+  await row(page, 'review', 0).focus();
+  await page.waitForFunction(q => getComputedStyle(document.querySelector(q)!).opacity === '1', rdots);
+  const alt = await altKey(page);
   // Right-click: the items in order, the hint on the key's move, no Move up on the first card; arrows wrap; Escape back to the card.
   await row(page, 'backlog', 0).click({ button: 'right' });
   await menuOpen(page);
-  expect(await menuLabels(page)).toEqual(['Current Sprint', 'Current Sprint, top', 'Move down', 'Open details', 'Copy ID']);
-  expect(await page.locator('#cardMenu .mh').textContent()).toBe('Move to');
-  expect(await page.locator('#cardMenu [role=menuitem] .hint').allTextContents()).toEqual(['Alt+→', 'Alt+↓']);
+  expect(await menuLabels(page)).toEqual(['Move to Current Sprint', 'Move down', 'Copy "Do it" prompt', 'Open details', 'Copy ID']);
+  expect(await page.locator('#cardMenu .mh').count()).toBe(0); // the `Move to` heading is gone; a thin line between the groups
+  expect(await page.locator('#cardMenu [role=separator]').count()).toBe(3);
+  expect(await page.locator('#cardMenu [role=menuitem] .hint').allTextContents()).toEqual([alt + '→', alt + '↓']);
+  expect(await page.locator('#cardMenu [role=menuitem]').first().evaluate(e => e.getBoundingClientRect().height)).toBeGreaterThanOrEqual(38);
   expect(await page.locator('#cardMenu [role=menuitem]').first().getAttribute('aria-keyshortcuts')).toBe('Alt+ArrowRight');
   await itemFocused(page, 0);
   await page.keyboard.press('ArrowUp');
@@ -959,7 +968,11 @@ browserTest('a card\'s menu opens by right-click, Shift+F10 and the ⋯ button; 
   await itemFocused(page, 0);
   await page.keyboard.press('End');
   await itemFocused(page, 4);
-  await page.locator('#cardMenu .mh').click(); // a press inside the menu (here on the heading) does not close it
+  await page.keyboard.press('Home');
+  await itemFocused(page, 0);
+  await page.keyboard.press('End');
+  await itemFocused(page, 4);
+  await page.locator('#cardMenu [role=separator]').first().click(); // a press inside the menu (here on a line between groups) does not close it
   await menuOpen(page);
   await itemFocused(page, 4);
   await page.keyboard.press('Escape');
@@ -970,7 +983,7 @@ browserTest('a card\'s menu opens by right-click, Shift+F10 and the ⋯ button; 
   await page.keyboard.press('Shift+F10');
   await menuOpen(page);
   expect(await dots.getAttribute('aria-expanded')).toBe('true');
-  await (await item(page, 'Current Sprint')).click();
+  await (await item(page, 'Move to Current Sprint')).click();
   await until(() => rowsIn(read(env.tasks()), 'Current Sprint').includes(first), 'the row in Current Sprint on disk');
   const after = read(env.tasks());
   expect(after.split('\n').sort()).toEqual(before.split('\n').sort());
@@ -980,26 +993,34 @@ browserTest('a card\'s menu opens by right-click, Shift+F10 and the ⋯ button; 
   await page.click('#toast .tact');
   await until(() => read(env.tasks()) === before, 'tasks.md back as it was');
   await rowFocused(page, 'backlog', 0);
-  // The ⋯ button; `<Lane>, top` puts the row first; Move down swaps it with the next row.
+  // The Move link; from the end of Current Sprint, `Move to top` puts the row first; Move down swaps it with the next row.
   await dots.click();
   await menuOpen(page);
-  await (await item(page, 'Current Sprint, top')).click();
+  await (await item(page, 'Move to Current Sprint')).click();
+  await until(() => rowsIn(read(env.tasks()), 'Current Sprint')[sprint] === first, 'the row last in Current Sprint');
+  await rowFocused(page, 'currentSprint', sprint);
+  await row(page, 'currentSprint', sprint).click({ button: 'right' });
+  await menuOpen(page);
+  expect(await menuLabels(page)).toEqual(['Move to Backlog', 'Move to Review', 'Move to top', 'Move up', 'Copy "Do it" prompt', 'Open details', 'Copy ID']); // Review since BL-113
+  expect(await page.locator('#cardMenu [role=menuitem] .hint').allTextContents()).toEqual([alt + '←', alt + '→', alt + '↑']);
+  await (await item(page, 'Move to top')).click();
   await until(() => rowsIn(read(env.tasks()), 'Current Sprint')[0] === first, 'the row first in Current Sprint');
-  await waitToast(page, new RegExp(`${idOf(first)} moved from ## Backlog to ## Current Sprint`));
+  await waitToast(page, new RegExp(`${idOf(first)} moved within ## Current Sprint`));
   await rowFocused(page, 'currentSprint', 0);
   await row(page, 'currentSprint', 0).click({ button: 'right' });
   await menuOpen(page);
-  expect(await menuLabels(page)).toEqual(['Backlog', 'Backlog, top', 'Review', 'Review, top', 'Move down', 'Open details', 'Copy ID']); // Review since BL-113
-  expect(await page.locator('#cardMenu [role=menuitem] .hint').allTextContents()).toEqual(['Alt+←', 'Alt+→', 'Alt+↓']);
+  expect(await menuLabels(page)).toEqual(['Move to Backlog', 'Move to Review', 'Move down', 'Copy "Do it" prompt', 'Open details', 'Copy ID']);
   await (await item(page, 'Move down')).click();
   await until(() => rowsIn(read(env.tasks()), 'Current Sprint')[1] === first, 'the row second in Current Sprint');
   await waitToast(page, new RegExp(`${idOf(first)} moved within ## Current Sprint`));
   await rowFocused(page, 'currentSprint', 1);
+  // the prompt to paste to an agent
   await row(page, 'currentSprint', 1).click({ button: 'right' });
   await menuOpen(page);
-  expect(await menuLabels(page)).toEqual(['Backlog', 'Backlog, top', 'Review', 'Review, top', 'Move up', 'Move down', 'Open details', 'Copy ID']);
-  await page.keyboard.press('Escape');
-  await menuClosed(page);
+  await (await item(page, 'Copy "Do it" prompt')).click();
+  await waitToast(page, /^Copied\.$/);
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`Do ${idOf(first)} from .specs/planning/tasks.md. Move it to Review when it is ready for me.`);
+  await rowFocused(page, 'currentSprint', 1);
   // A Completed card: Open details and Copy ID only; Copy ID puts the ID cell on the clipboard; Open details opens the inspector on it.
   const doneId = rowsIn(before, 'Completed')[0].split('|')[2].trim();
   await row(page, 'completed', 0).click({ button: 'right' });
@@ -1386,8 +1407,8 @@ browserTest('the card shows Priority, then Type, then Approved on its bottom lin
   const ink = (sel: string) => page.locator(sel).first().evaluate(e => getComputedStyle(e).color);
   const [p1, p2, feat] = [await ink('#boardMode .chip.v-p1'), await ink('#boardMode .chip.v-p2'), await ink('#boardMode .chip.v-feat')];
   expect(new Set([p1, p2, feat]).size).toBe(3);
-  // the chips sit left of the chevron, and the description keeps the full card width above them
-  const [desc, chip, chev] = await row(page, 'backlog', i).evaluate(r => [r.querySelector('.ttl')!.getBoundingClientRect(), r.querySelector('.trail .pri')!.getBoundingClientRect(), r.querySelector('.trail .chev')!.getBoundingClientRect()].map(x => ({ l: x.left, r: x.right, t: x.top, b: x.bottom })));
+  // the chips sit left of the Move link (BL-226: it took the chevron's place on these cards), and the description keeps the full card width above them
+  const [desc, chip, chev] = await row(page, 'backlog', i).evaluate(r => [r.querySelector('.ttl')!.getBoundingClientRect(), r.querySelector('.trail .pri')!.getBoundingClientRect(), r.parentElement!.querySelector('.mv')!.getBoundingClientRect()].map(x => ({ l: x.left, r: x.right, t: x.top, b: x.bottom })));
   expect(chip.t).toBeGreaterThanOrEqual(desc.b - 1);
   expect(chip.r).toBeLessThan(chev.l);
   // Approve: the Approved chip comes after Type
@@ -1444,19 +1465,26 @@ browserTest('New Task offers Priority and Type for a typed lane and writes them'
   const { page } = await open(srv, '#board');
   await waitView(page, 'v-board');
   const id = taskMover.nextTaskId('BL', [read(env.tasks()), archive()]);
-  await laneAdd(page, 'backlog').click();
+  await newTask(page, 'backlog');
   await page.waitForFunction(() => document.activeElement?.id === 'taskIn');
   expect(await page.locator('#taskFields').isVisible()).toBe(true);
-  expect(await page.locator('#ntPri [aria-checked="true"]').getAttribute('id')).toBe('ntPri-none');
+  expect(await page.locator('#ntPri [aria-checked="true"]').getAttribute('id')).toBe('ntPri-P2'); // BL-225: it opens with Feature and P2
+  expect(await page.locator('#ntType [aria-checked="true"]').textContent()).toBe('Feature');
+  expect(await page.locator('#taskFields [role="radio"]').allTextContents()).toEqual(['Backlog', 'Current Sprint', 'Feature', 'Bug', 'Chore', 'None', 'P1', 'P2', 'P3', 'None']);
   await page.fill('#taskIn', 'Typed from the dialog');
   await page.click('#ntPri-P3');
   await page.click('#ntType-chore');
-  // the chosen radio in its card colour (no write here: checkRadio() alone), once its colour transition has run
+  // the chosen buttons in the colours the cards use (no write here: checkRadio() alone), once the colour transition has run:
+  // Priority and Type as their chips, the lane as its ID block
   await page.waitForFunction(() => {
-    const ink = (s: string) => { const e = document.createElement('span'); e.className = s; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; };
-    const of = (id: string) => getComputedStyle(document.getElementById(id)!).color;
-    return of('ntPri-P3') === ink('pill chip v-p3') && of('ntType-chore') === ink('pill chip v-chore') && of('ntPri-P2') !== of('ntPri-P3');
+    const probe = (s: string, p: 'color' | 'backgroundColor') => { const e = document.createElement('span'); e.className = s; document.body.append(e); const c = getComputedStyle(e)[p]; e.remove(); return c; };
+    const of = (id: string, p: 'color' | 'backgroundColor' = 'color') => getComputedStyle(document.getElementById(id)!)[p];
+    return of('ntPri-P3') === probe('pill chip v-p3', 'color') && of('ntType-chore') === probe('pill chip v-chore', 'color') && of('ntPri-P2') !== of('ntPri-P3')
+      && of('ntLane-backlog', 'backgroundColor') === probe('idb l-backlog', 'backgroundColor') && of('ntLane-backlog') === probe('idb l-backlog', 'color');
   });
+  await page.click('#ntLane [data-v="currentSprint"]');
+  await page.waitForFunction(() => { const e = document.createElement('span'); e.className = 'idb l-currentSprint'; document.body.append(e); const c = getComputedStyle(e).backgroundColor; e.remove(); return getComputedStyle(document.getElementById('ntLane-currentSprint')!).backgroundColor === c; });
+  await page.click('#ntLane [data-v="backlog"]');
   await page.click('#taskGo');
   await until(() => fileRow(id) === `| ${id} | chore | P3 | Typed from the dialog |`, 'the typed row on disk');
 });
@@ -1476,9 +1504,12 @@ browserTest('a plain Current Sprint: the panel says it has no columns, New Task 
   expect(await page.locator('#tfNote').textContent()).toBe("This lane's table has no Type and Priority columns. Add them to set Priority and Type here.");
   expect(await page.locator('#insp [role="radiogroup"]').count()).toBe(0);
   await page.keyboard.press('Escape');
-  await laneAdd(page, 'currentSprint').click();
+  await newTask(page, 'currentSprint');
   await page.waitForFunction(() => document.activeElement?.id === 'taskIn');
-  expect(await page.locator('#taskFields').isHidden()).toBe(true);
+  expect(await page.locator('#taskFields [role="radiogroup"]').count()).toBe(1); // the Lane row alone: a plain lane has no Type or Priority
+  await page.click('#ntLane [data-v="backlog"]');
+  expect(await page.locator('#taskFields [role="radiogroup"]').count()).toBe(3);
+  expect(await page.locator('#ntType [aria-checked="true"]').textContent()).toBe('Feature');
   await page.click('#taskCancel');
   // BL-001 has feat and P1: Alt+Right toward Current Sprint is refused with the reason, the file unchanged
   const before = read(env.tasks());
@@ -1653,7 +1684,7 @@ browserTest('after a write from outside the page a move asks with the activity p
   const before = read(env.tasks());
   await row(page, 'backlog', 0).click({ button: 'right' });
   await menuOpen(page);
-  await (await item(page, 'Current Sprint')).click();
+  await (await item(page, 'Move to Current Sprint')).click();
   await busyOpen(page);
   const one = await busyTexts(page);
   expect(one).toHaveLength(1);
@@ -1842,3 +1873,722 @@ browserTest('the dialog at 420px: idle, the branch paragraph, both, the activity
   await waitToast(page, /^BL-901 moved from ## Backlog to ## Current Sprint/);
   expect(await noSideScroll(page)).toBe(true);
 });
+
+// ---------------------------------------------------------------------------------------------------------------
+// BL-221, BL-222, BL-223 (REQ-002.H.81 to H.83): the review badge, the ID block and lane colours; the filter and
+// List view; Linked items in the details panel. Rows and spec lines are written here, beside the fixture's own.
+// ---------------------------------------------------------------------------------------------------------------
+const badge = (page: Page) => page.locator('.srow[data-v="board"] .meta');
+const badgeIs = (page: Page, text: string) => page.waitForFunction(t => document.querySelector('.srow[data-v="board"] .meta')?.textContent === t, text);
+/** Lane headers as `col: text`, e.g. `backlog: Backlog 1 of 3`. */
+const counts = (page: Page) => page.$$eval('#boardMode .gl[data-col]', els => els.map(e => `${(e as HTMLElement).dataset.col}: ${e.querySelector('.cnt')!.textContent}`));
+const shownIds = (page: Page, col: string) => page.$$eval(`#boardMode .row[data-col="${col}"] .id`, els => els.map(e => e.textContent));
+const pick = (page: Page, v: string) => page.click(`#tPick [data-v="${v}"]`);
+/** Add lines at the top of a `## <heading>` table of the fixture's tasks.md. */
+function addRows(heading: string, ...rows: string[]): void {
+  const lines = read(env.tasks()).split('\n');
+  const at = lines.findIndex(l => l.trim() === `## ${heading}`);
+  lines.splice(lines.findIndex((l, i) => i > at && /^\|---/.test(l)) + 1, 0, ...rows);
+  writeFileSync(env.tasks(), lines.join('\n'));
+}
+const specFile = (rel: string) => join(env.project, '.specs', rel);
+const append = (rel: string, text: string) => writeFileSync(specFile(rel), read(specFile(rel)) + text);
+
+browserTest('the Tasks row says how many Review rows wait for you: after Approve, its Undo, Send back and its Undo; tasks.md at 0', b, async open => {
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  await badgeIs(page, '1 to review');
+  expect(await badge(page).getAttribute('class')).toContain('badge');
+  expect(await badge(page).evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color])).toEqual(['rgb(255, 216, 77)', 'rgb(27, 26, 0)']);
+  expect(await badge(page).evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true); // never cut off
+  await row(page, 'review', 0).click();
+  await page.click('#rvApprove');
+  await badgeIs(page, 'tasks.md'); // an approved row waits for the agent
+  expect(await badge(page).getAttribute('class')).not.toContain('badge');
+  await waitToast(page, /CS-801 approved/);
+  await page.click('#toast .tact');
+  await badgeIs(page, '1 to review');
+  await page.waitForFunction(() => !!document.querySelector('#rvApprove'));
+  await page.click('#rvSend');
+  await page.click('#rvGo');
+  await badgeIs(page, 'tasks.md');
+  await waitToast(page, /Sent CS-801 back/);
+  await page.click('#toast .tact');
+  await badgeIs(page, '1 to review');
+  // on another view of the same project the count stays, and the selected row still shows it whole
+  await page.click('.srow[data-v="explorer"]');
+  await waitView(page, 'v-explorer');
+  expect(await badge(page).textContent()).toBe('1 to review');
+});
+
+browserTest('a card shows its ID as a block in the lane colour: prefix over number, a long prefix cut, a second ID and the row number kept', b, async open => {
+  addRows('Completed', '| 3 | [CD-girishr-227] [BL-211] | Two IDs in one cell |');
+  addRows('Backlog', '| BL-TB-08 |  |  | A two-part prefix |', '| NOHYPHEN |  |  | An ID with no hyphen |', '| |  |  | A row with an empty ID and averyveryverylongwordwithoutanybreakatallthatgoesonandonandonandonandon https://example.com/a/very/long/url/that/must/wrap |');
+  const { page } = await open(srv, '#board', { light: true });
+  await waitView(page, 'v-board');
+  const block = (col: string, i: number) => row(page, col, i).locator('.idb').evaluate(el => ({ lines: Array.from(el.children).map(c => c.textContent), title: el.getAttribute('title'), bg: getComputedStyle(el).backgroundColor, ink: getComputedStyle(el).color }));
+  const at = async (col: string, id: string) => (await page.$$eval(`#boardMode .row[data-col="${col}"]`, (els, want) => els.findIndex(e => e.querySelector('.idb')!.getAttribute('title') === want), id));
+  expect(await block('backlog', await at('backlog', 'BL-001'))).toEqual({ lines: ['BL', '001'], title: 'BL-001', bg: 'rgb(90, 108, 148)', ink: 'rgb(255, 255, 255)' });
+  expect((await block('backlog', await at('backlog', 'BL-TB-08'))).lines).toEqual(['BL-TB', '08']);
+  expect((await block('backlog', await at('backlog', 'NOHYPHEN'))).lines).toEqual(['NOHYPHEN']);
+  expect((await block('currentSprint', 0)).bg).toBe('rgb(185, 83, 0)');
+  expect((await block('review', 0)).bg).toBe('rgb(109, 63, 224)');
+  const done = await page.$$eval('#boardMode .row[data-col="completed"]', els => els.findIndex(e => e.textContent!.includes('Two IDs in one cell')));
+  const two = page.locator('#boardMode .row[data-col="completed"]').nth(done);
+  expect(await two.locator('.idb').evaluate(el => ({ lines: Array.from(el.children).map(c => c.textContent), title: el.getAttribute('title'), bg: getComputedStyle(el).backgroundColor }))).toEqual({ lines: ['CD', '227'], title: 'CD-girishr-227', bg: 'rgb(11, 122, 64)' });
+  expect(await two.locator('.also').innerText()).toBe('3 · BL-211');
+  expect(await two.locator('.id').textContent()).toBe('[CD-girishr-227] [BL-211]'); // the cell as written stays in the card's name
+  // the block is the card's full height and its first thing; no dot is left on a card; every lane header has its mark
+  const geo = await row(page, 'backlog', 0).evaluate(r => { const a = r.getBoundingClientRect(), k = r.querySelector('.idb')!.getBoundingClientRect(); return [Math.round(k.left - a.left), Math.round(k.height - a.height)]; });
+  expect(geo).toEqual([0, 0]);
+  expect(await page.locator('#boardMode .row .st').count()).toBe(0);
+  expect(await page.$$eval('#boardMode .gl[data-col] .gh .lm', els => els.map(e => e.className))).toEqual(['lm l-backlog', 'lm l-currentSprint', 'lm l-review', 'lm l-completed', 'lm l-wontDo']);
+  // a long word, a URL, a long ID and an empty ID never widen a card past its lane
+  expect(await page.$$eval('#boardMode .gl[data-col="backlog"] .card', els => els.every(c => c.scrollWidth <= c.clientWidth + 1 && c.getBoundingClientRect().right <= c.closest('.gl')!.getBoundingClientRect().right + 1))).toBe(true);
+  expect(await noSideScroll(page)).toBe(true);
+  // the details panel's header carries the same block
+  await row(page, 'review', 0).click();
+  await inspOpen(page);
+  expect(await page.locator('#insp .ih .idb').evaluate(el => [Array.from(el.children).map(c => c.textContent).join('-'), getComputedStyle(el).backgroundColor])).toEqual(['CS-801', 'rgb(109, 63, 224)']);
+  // dark theme: the same lanes in their dark values, with dark text
+  const dark = await open(srv, '#board');
+  await waitView(dark.page, 'v-board');
+  expect(await dark.page.locator('#boardMode .row[data-col="backlog"] .idb').first().evaluate(el => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color])).toEqual(['rgb(132, 148, 187)', 'rgb(15, 23, 42)']);
+});
+
+browserTest('the filter: text against ID and description, each button, `m of n`, the no-match line, Escape, and the buttons hidden on plain tables', b, async open => {
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  expect(await counts(page)).toEqual(['backlog: 3', 'currentSprint: 2', 'review: 1', 'completed: 1', 'wontDo: 1']);
+  expect(await page.locator('label[for="tFilter"]').textContent()).toBe('Filter tasks');
+  await page.fill('#tFilter', 'SPRINT row'); // case ignored, in the description
+  expect(await counts(page)).toEqual(['backlog: 0 of 3', 'currentSprint: 2 of 2', 'review: 0 of 1', 'completed: 0 of 1', 'wontDo: 0 of 1']);
+  expect(await page.locator('#boardMode .gl[data-col="backlog"] .empty').innerText()).toBe('Nothing matches the filter.');
+  await page.fill('#tFilter', 'bl-00'); // in the ID
+  expect(await shownIds(page, 'backlog')).toEqual(['BL-001', 'BL-002']);
+  await pick(page, 'P1'); // combines with the text
+  expect(await shownIds(page, 'backlog')).toEqual(['BL-001']);
+  expect(await page.locator('#tPick [data-v="P1"]').getAttribute('aria-checked')).toBe('true');
+  expect(await page.locator('#tPick [data-v="all"]').getAttribute('aria-checked')).toBe('false');
+  await page.fill('#tFilter', '');
+  await pick(page, 'feat');
+  expect([await shownIds(page, 'backlog'), await shownIds(page, 'currentSprint'), await shownIds(page, 'review')]).toEqual([['BL-001'], [], []]);
+  await pick(page, 'bug');
+  expect([await shownIds(page, 'backlog'), await shownIds(page, 'currentSprint'), await shownIds(page, 'review')]).toEqual([[], ['CS-001'], []]);
+  await pick(page, 'chore');
+  expect([await shownIds(page, 'backlog'), await shownIds(page, 'currentSprint'), await shownIds(page, 'review')]).toEqual([[], [], ['CS-801']]);
+  // Completed rows have no Type or Priority: with a button chosen they match nothing and say so
+  expect(await page.locator('#boardMode .gl[data-col="completed"] .empty').innerText()).toBe('Nothing matches the filter.');
+  expect((await counts(page))[3]).toBe('completed: 0 of 1');
+  // j steps through the cards shown only
+  await page.locator('#title').click();
+  await page.keyboard.press('j');
+  await page.waitForFunction(() => document.querySelector('#insp .ih .id')?.textContent === 'CS-801');
+  // Escape in the box clears the text and leaves the panel open
+  await page.fill('#tFilter', 'zzz');
+  expect(await page.locator('#boardMode .row[data-col]').count()).toBe(0);
+  await page.focus('#tFilter');
+  await page.keyboard.press('Escape');
+  expect(await page.inputValue('#tFilter')).toBe('');
+  expect(await page.locator('#insp').getAttribute('class')).toContain('open');
+  await pick(page, 'all');
+  expect(await counts(page)).toEqual(['backlog: 3', 'currentSprint: 2', 'review: 1', 'completed: 1', 'wontDo: 1']);
+  // a task opened from the palette that the filter hides clears the filter
+  await page.fill('#tFilter', 'sprint');
+  await page.keyboard.press('Escape'); // the panel closed first? no: the box has no focus now, so Escape closes the panel
+  await page.click('#palBtn');
+  await page.fill('#palIn', 'BL-002');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => document.querySelector('#insp .ih .id')?.textContent === 'BL-002');
+  expect(await page.inputValue('#tFilter')).toBe('');
+  expect(await shownIds(page, 'backlog')).toContain('BL-002');
+  // every lane plain: the buttons go, the text filter stays
+  writeFileSync(env.tasks(), read(env.tasks()).replace(/\| ID \| Type \| Priority \| Description \|\n\|---\|---\|---\|---\|/g, '| ID | Description |\n|---|---|').replace(/^\| ((?:BL|CS)-\d+) \|[^|]*\|[^|]*\| /gm, '| $1 | '));
+  await page.waitForFunction(() => (document.querySelector('#tPick') as HTMLElement).hidden);
+  expect(await page.locator('#tFilter').isVisible()).toBe(true);
+});
+
+browserTest('List view: one full-width row per task in the lane order, the same cards and moves, the choice kept across a reload', b, async open => {
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  expect(await page.locator('#tView [data-v="board"]').getAttribute('aria-checked')).toBe('true');
+  const cards = await page.locator('#boardMode .card').count();
+  await page.click('#tView [data-v="list"]');
+  expect(await page.locator('#boardMode').getAttribute('class')).toBe('board list');
+  expect(await page.$$eval('#boardMode .gl[data-col]', els => els.map(e => (e as HTMLElement).dataset.col))).toEqual(['backlog', 'currentSprint', 'review', 'completed', 'wontDo']);
+  expect(await page.locator('#boardMode .card').count()).toBe(cards);
+  const tops = await page.$$eval('#boardMode .gl[data-col]', els => els.map(e => e.getBoundingClientRect().top));
+  for (let k = 1; k < tops.length; k++) expect(tops[k - 1]).toBeLessThan(tops[k]);
+  const wide = await page.evaluate(() => { const m = document.querySelector('#boardMode')!.getBoundingClientRect().width; return Array.from(document.querySelectorAll('#boardMode .card')).every(c => (c as HTMLElement).offsetParent === null || c.getBoundingClientRect().width > m - 24); });
+  expect(wide).toBe(true);
+  expect(await page.evaluate(() => [localStorage.getItem('sp-tasks-view'), location.hash])).toEqual(['list', '#board']);
+  // the same card: its block, chips and menu, and a keyboard move that lands in the file
+  expect(await row(page, 'backlog', 1).locator('.idb').getAttribute('title')).toBe('BL-001');
+  expect(await row(page, 'backlog', 1).locator('.trail .chip').count()).toBe(2);
+  const first = rowsIn(read(env.tasks()), 'Backlog')[0];
+  await row(page, 'backlog', 0).focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await until(() => rowsIn(read(env.tasks()), 'Current Sprint').includes(first), 'the row in Current Sprint on disk');
+  await page.reload();
+  await waitView(page, 'v-board');
+  await page.waitForFunction(() => document.querySelector('#boardMode')!.classList.contains('list') && document.querySelector('#tView [data-v="list"]')!.getAttribute('aria-checked') === 'true');
+  await page.click('#tView [data-v="board"]');
+  expect(await page.evaluate(() => [localStorage.getItem('sp-tasks-view'), document.querySelector('#boardMode')!.className])).toEqual(['board', 'board']);
+});
+
+browserTest('with a filter on, Alt+ArrowDown and a drag move a card past the hidden ones to the place shown, on disk', b, async open => {
+  addRows('Backlog', '| BL-903 |  |  | A hidden row |', '| BL-904 | feat | P1 | A second P1 row |'); // Backlog: BL-903, BL-904 (P1), BL-901, BL-001 (P1), BL-002
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  const order = () => rowsIn(read(env.tasks()), 'Backlog').map(idOf);
+  expect(order()).toEqual(['BL-903', 'BL-904', 'BL-901', 'BL-001', 'BL-002']);
+  await pick(page, 'P1');
+  expect(await shownIds(page, 'backlog')).toEqual(['BL-904', 'BL-001']);
+  expect(await page.$$eval('#boardMode .row[data-col="backlog"]', els => els.map(e => (e as HTMLElement).dataset.i))).toEqual(['1', '3']); // the index in the unfiltered lane
+  await row(page, 'backlog', 1).focus();
+  await page.keyboard.press('Alt+ArrowDown'); // past BL-901, which is hidden, to after BL-001
+  await until(() => order().join() === 'BL-903,BL-901,BL-001,BL-904,BL-002', 'BL-904 after BL-001 on disk');
+  await page.waitForFunction(() => document.activeElement?.matches('#boardMode .row[data-col="backlog"][data-i="3"]') ?? false);
+  expect(await shownIds(page, 'backlog')).toEqual(['BL-001', 'BL-904']);
+  // the menu's Move up is the same move, back again
+  await page.keyboard.press('Shift+F10');
+  await page.locator('#cardMenu [role="menuitem"]', { hasText: 'Move up' }).click();
+  await until(() => order().join() === 'BL-903,BL-901,BL-904,BL-001,BL-002', 'BL-904 before BL-001 on disk');
+  await page.waitForFunction(() => document.querySelectorAll('#boardMode .row[data-col="backlog"] .id')[0]?.textContent === 'BL-904');
+  // a drag onto the lower half of the other visible card lands just after that card in the file
+  const to = (await row(page, 'backlog', 3).boundingBox())!;
+  await row(page, 'backlog', 2).dragTo(row(page, 'backlog', 3), { targetPosition: { x: to.width / 2, y: to.height - 4 } });
+  await until(() => order().join() === 'BL-903,BL-901,BL-001,BL-904,BL-002', 'BL-904 dropped after BL-001 on disk');
+  expect(read(env.tasks()).split('\n').filter(l => /^\| BL-90[34] /.test(l))).toEqual(['| BL-903 |  |  | A hidden row |', '| BL-904 | feat | P1 | A second P1 row |']); // the lines themselves unchanged
+});
+
+browserTest('a live reload leaves the filter box focused with its text and cursor, and draws the new row through the filter', b, async open => {
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  await page.fill('#tFilter', 'backlog');
+  await page.focus('#tFilter');
+  await page.evaluate(() => (document.querySelector('#tFilter') as HTMLInputElement).setSelectionRange(2, 2));
+  const rev = Number(await page.evaluate(() => document.documentElement.dataset.rev || 0));
+  addRows('Backlog', '| BL-905 |  |  | A backlog row from the agent |', '| BL-906 |  |  | Something else |');
+  await page.waitForFunction(r => Number(document.documentElement.dataset.rev || 0) > r, rev);
+  expect(await page.evaluate(() => { const f = document.querySelector('#tFilter') as HTMLInputElement; return [document.activeElement === f, f.value, f.selectionStart]; })).toEqual([true, 'backlog', 2]);
+  expect(await shownIds(page, 'backlog')).toEqual(['BL-905', 'BL-901', 'BL-001', 'BL-002']);
+  expect((await counts(page))[0]).toBe('backlog: 4 of 5');
+});
+
+browserTest('Linked items: what the files name, in groups; a requirement opens its page scrolled and marked, a task opens in the panel, none says so', b, async open => {
+  append('project/requirements.md', '\n- The export is planned in BL-001 [REQ-900.1]\n- Nobody names this one [REQ-900.2]\n');
+  append('development/context.md', '\n- **BL-001 decision (2027-01-01)**: keep it small.\n');
+  addRows('Backlog', '| BL-907 |  |  | Follows BL-001, not BL-0011 |', '| BL-0011 |  |  | A longer ID that names nothing |');
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  const i = await page.$$eval('#boardMode .row[data-col="backlog"] .id', els => els.findIndex(e => e.textContent === 'BL-001'));
+  await page.locator('#boardMode .row[data-col="backlog"]').nth(i).click();
+  await page.waitForSelector('#links .lk');
+  expect(await page.$$eval('#links .lkg', els => els.map(g => `${g.querySelector('.gh')!.textContent}: ${Array.from(g.querySelectorAll('.lk .lt')).map(l => l.textContent).join(' / ')}`))).toEqual([
+    'Requirements 1: REQ-900.1 The export is planned in BL-001',
+    'Decisions 1: BL-001 decision (2027-01-01): keep it small.',
+    'Tasks 1: BL-907 Follows BL-001, not BL-0011',
+  ]);
+  expect(await page.locator('#links .lk .idb').first().getAttribute('title')).toBe('REQ-900.1');
+  expect(await page.evaluate(() => document.activeElement?.closest('#links'))).toBeNull(); // the entries arrive without taking focus
+  // a task opens in the panel
+  await page.locator('#links .lk', { hasText: 'BL-907' }).click();
+  await page.waitForFunction(() => document.querySelector('#insp .ih .id')?.textContent === 'BL-907');
+  await page.waitForFunction(() => Array.from(document.querySelectorAll('#links .lk .lt')).map(l => l.textContent).join() === 'BL-0011 A longer ID that names nothing,BL-001 Fixture backlog row one'); // BL-907 names both, each exactly
+  // no links: one quiet line that says only what the files mention
+  await page.keyboard.press('Escape');
+  const j = await page.$$eval('#boardMode .row[data-col="backlog"] .id', els => els.findIndex(e => e.textContent === 'BL-002'));
+  await page.locator('#boardMode .row[data-col="backlog"]').nth(j).click();
+  await page.waitForFunction(() => document.querySelector('#links .note')?.textContent === 'No linked items. Nothing else in .specs/ names BL-002.');
+  // a requirement opens its page, scrolled to the item and marked
+  await page.keyboard.press('Escape');
+  await page.locator('#boardMode .row[data-col="backlog"]').nth(i).click();
+  await page.locator('#links .lk', { hasText: 'REQ-900.1' }).click();
+  await waitView(page, 'v-file');
+  await page.waitForSelector('#fileBody .marked');
+  expect(await page.locator('#fileBody .marked').innerText()).toBe('The export is planned in BL-001 [REQ-900.1]');
+  expect(await page.evaluate(() => location.hash)).toBe('#file/project/requirements.md');
+  expect(await page.locator('#fileBody .marked').evaluate(el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; })).toBe(true);
+  // the decision has no ID of its own: found by its text
+  await page.click('.srow[data-v="board"]');
+  await page.locator('#boardMode .row[data-col="backlog"]').nth(i).click();
+  await page.locator('#links .lk', { hasText: 'keep it small' }).click();
+  await waitView(page, 'v-file');
+  await page.waitForSelector('#fileBody .marked');
+  expect(await page.locator('#fileBody .marked').innerText()).toBe('BL-001 decision (2027-01-01): keep it small.');
+});
+
+browserTest('Linked items read each file once, follow a live reload, and work with --read-only beside the badge and the filter', b, async open => {
+  append('project/requirements.md', '\n- The sprint row is CS-001 [REQ-900.3]\n');
+  const ro = await serve(env, [env.project], { readOnly: true });
+  try {
+    const { page } = await open(ro, '#board');
+    await waitView(page, 'v-board');
+    const asked: string[] = [];
+    page.on('request', r => { if (r.url().includes('/api/file')) asked.push(new URL(r.url()).searchParams.get('p')!); });
+    await badgeIs(page, '1 to review');
+    const sprint = await page.$$eval('#boardMode .row[data-col="currentSprint"] .id', els => els.findIndex(e => e.textContent === 'CS-001'));
+    await page.locator('#boardMode .row[data-col="currentSprint"]').nth(sprint).click();
+    await page.waitForFunction(() => document.querySelector('#links .lk .lt')?.textContent === 'REQ-900.3 The sprint row is CS-001');
+    await page.keyboard.press('Escape');
+    await row(page, 'backlog', 0).click();
+    await page.waitForSelector('#links .note');
+    expect(asked.filter(p => p === '.specs/project/requirements.md')).toHaveLength(1); // two panels, one read
+    expect(new Set(asked).size).toBe(asked.length);
+    await page.fill('#tFilter', 'sprint');
+    expect((await counts(page))[1]).toBe('currentSprint: 2 of 2');
+    await page.fill('#tFilter', '');
+    // the file changes on disk: the open panel's entries follow
+    await page.keyboard.press('Escape');
+    await page.locator('#boardMode .row[data-col="currentSprint"]').nth(sprint).click();
+    await page.waitForSelector('#links .lk');
+    const rev = Number(await page.evaluate(() => document.documentElement.dataset.rev || 0));
+    append('project/requirements.md', '- And CS-001 again [REQ-900.4]\n');
+    await page.waitForFunction(r => Number(document.documentElement.dataset.rev || 0) > r, rev);
+    await page.waitForFunction(() => document.querySelectorAll('#links .lk').length === 2);
+  } finally {
+    await ro.close();
+  }
+});
+
+for (const light of [false, true]) {
+  browserTest(`the Tasks page at 420px, ${light ? 'light' : 'dark'}: idle, a filter with no match, List view and the panel with Linked items, with no sideways scroll`, b, async open => {
+    append('project/requirements.md', '\n- The export is planned in BL-001 with averyveryverylongwordwithoutanybreakatallthatgoesonandonandon [REQ-900.1]\n');
+    addRows('Completed', '| 3 | [CD-girishr-227] [BL-211] | Two IDs in one cell |');
+    const { page } = await open(srv, '#board', { width: 420, light });
+    await waitView(page, 'v-board');
+    expect(await noSideScroll(page)).toBe(true);
+    expect(await page.$$eval('#taskBar .seg button', els => els.every(e => e.getBoundingClientRect().height >= 40))).toBe(true); // 40px targets
+    await page.fill('#tFilter', 'zzz');
+    expect(await page.locator('#boardMode .gl[data-col="backlog"] .empty').innerText()).toBe('Nothing matches the filter.');
+    expect(await noSideScroll(page)).toBe(true);
+    await page.fill('#tFilter', '');
+    await page.click('#tView [data-v="list"]');
+    expect(await noSideScroll(page)).toBe(true);
+    expect(await page.$$eval('#boardMode .card', els => els.every(c => c.getBoundingClientRect().right <= window.innerWidth))).toBe(true);
+    await row(page, 'backlog', 1).click(); // BL-001
+    await inspOpen(page);
+    await page.waitForSelector('#links .lk');
+    expect(await noSideScroll(page)).toBe(true);
+    expect(await page.$$eval('#links .lk', els => els.every(e => e.getBoundingClientRect().right <= window.innerWidth && e.scrollWidth <= e.clientWidth + 1))).toBe(true);
+  });
+}
+
+browserTest('Linked items when a file cannot be read: one line names it, the rest of the panel works, at 420px and with reduced motion', b, async open => {
+  append('development/context.md', '\n- **BL-001 decision (2027-01-01)**: keep it small.\n');
+  const { page } = await open(srv, '#board', { width: 420 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.route(u => u.pathname === '/api/file' && u.searchParams.get('p') === '.specs/project/requirements.md', r => r.fulfill({ status: 500, body: 'no' }));
+  await waitView(page, 'v-board');
+  await row(page, 'backlog', 1).click(); // BL-001
+  await inspOpen(page);
+  await page.waitForSelector('#links .lk');
+  expect(await page.locator('#links > .note').innerText()).toBe('Could not read .specs/project/requirements.md.');
+  expect(await page.$$eval('#links .lkg .gh', els => els.map(e => e.textContent))).toEqual(['Decisions 1']);
+  expect(await page.locator('#insp #rvApprove, #insp #edBtn').count()).toBe(1); // Edit is still there
+  expect(await noSideScroll(page)).toBe(true);
+  await page.locator('#links .lk').click();
+  await waitView(page, 'v-file');
+  await page.waitForSelector('#fileBody .marked');
+  expect(await page.locator('#fileBody .marked').evaluate(el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.bottom <= window.innerHeight; })).toBe(true);
+}, [/500 \(Internal Server Error\)/]);
+
+browserTest('a linked item that cannot be found on its page leaves the page at its top, and a later open of that page scrolls nowhere', b, async open => {
+  append('project/requirements.md', '\n' + 'Filler line.\n\n'.repeat(80) + '### The export [REQ-900.5] with its ID in the middle\n');
+  addRows('Backlog', '| BL-908 |  |  | Does REQ-900.5 |');
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  await row(page, 'backlog', 0).click();
+  await page.locator('#links .lk', { hasText: 'The export' }).click();
+  await waitView(page, 'v-file');
+  await page.waitForFunction(() => document.querySelector('#fileBody')!.textContent!.includes('with its ID in the middle'));
+  await page.waitForTimeout(300); // time for a scroll that must not come
+  expect(await page.evaluate(() => [document.querySelectorAll('.marked').length, document.querySelector('#content')!.scrollTop])).toEqual([0, 0]);
+  await page.click('.srow[data-v="explorer"]');
+  await page.click('.srow[data-f="project/requirements.md"]');
+  await waitView(page, 'v-file');
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => [document.querySelectorAll('.marked').length, document.querySelector('#content')!.scrollTop])).toEqual([0, 0]);
+});
+
+// ---- BL-225, BL-226, BL-227 (REQ-002.H.84 to H.86): the New task dialog, the Move link and menu, drag and drop ----
+browserTest('New task: a lane change keeps the text and the choices, None and None write empty cells, and the row goes to the chosen lane', b, async open => {
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  await page.click('#newTask');
+  await page.waitForFunction(() => document.activeElement?.id === 'taskIn');
+  await page.fill('#taskIn', 'Keeps its text');
+  await page.click('#ntType-bug');
+  await page.click('#ntPri-P1');
+  const state = () => page.evaluate(() => [(document.querySelector('#taskIn') as HTMLTextAreaElement).value, ...['ntLane', 'ntType', 'ntPri'].map(g => document.querySelector(`#${g} [aria-checked="true"]`)!.textContent)]);
+  await page.focus('#ntPri-P1'); // a live reload with the dialog open keeps focus on the same button
+  append('development/context.md', '\nA line written outside the page.\n');
+  addRows('Backlog', '| BL-970 |  |  | Written while the dialog is open |');
+  await page.waitForFunction(() => document.documentElement.dataset.rev === '1');
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('ntPri-P1');
+  await page.click('#ntLane [data-v="currentSprint"]');
+  expect(await state()).toEqual(['Keeps its text', 'Current Sprint', 'Bug', 'P1']);
+  await page.focus('#ntLane [aria-checked="true"]'); // the arrow keys choose too, and focus stays in the row
+  await page.keyboard.press('ArrowLeft');
+  expect(await state()).toEqual(['Keeps its text', 'Backlog', 'Bug', 'P1']);
+  expect(await page.evaluate(() => document.activeElement?.id)).toBe('ntLane-backlog');
+  const id = taskMover.nextTaskId('CS', [read(env.tasks()), archive()]);
+  await page.click('#ntLane [data-v="currentSprint"]');
+  await page.click('#ntType-none');
+  await page.click('#ntPri-none');
+  await page.click('#taskGo');
+  await until(() => rowsIn(read(env.tasks()), 'Current Sprint').includes(`| ${id} |  |  | Keeps its text |`), 'the row in Current Sprint with empty cells');
+  // a second add writes the file's word for the type, not the button's
+  const id2 = taskMover.nextTaskId('BL', [read(env.tasks()), archive()]);
+  await page.keyboard.press('Escape');
+  await page.click('#newTask');
+  await page.waitForFunction(() => document.activeElement?.id === 'taskIn');
+  await page.fill('#taskIn', 'A bug');
+  await page.click('#ntType-bug');
+  await page.click('#ntPri-P1');
+  await page.click('#taskGo');
+  await until(() => fileRow(id2) === `| ${id2} | bug | P1 | A bug |`, 'the Backlog row with bug and P1');
+});
+
+browserTest('New task on a plain lane hides Type and Priority and sends neither; a project with no tasks.md has no New task button', b, async open => {
+  plainSprint();
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  const bodies: string[] = [];
+  page.on('request', r => { if (r.url().includes('/api/tasks/new')) bodies.push(r.postData() || ''); });
+  const id = taskMover.nextTaskId('CS', [read(env.tasks()), archive()]);
+  await newTask(page, 'currentSprint');
+  expect(await page.locator('#ntType, #ntPri').count()).toBe(0);
+  await page.fill('#taskIn', 'Plain lane task');
+  await page.click('#taskGo');
+  await until(() => rowsIn(read(env.tasks()), 'Current Sprint').includes(`| ${id} | Plain lane task |`), 'the two-cell row on disk');
+  expect(Object.keys(JSON.parse(bodies[0])).sort()).toEqual(['description', 'section']);
+  rmSync(env.tasks());
+  await page.waitForFunction(() => document.querySelectorAll('#boardMode .row').length === 0);
+  expect(await page.locator('#newTask').isHidden()).toBe(true);
+});
+
+browserTest('the Move menu opens above its link near the bottom edge and stays in the window, Enter runs the focused item, and List view has the same link and menu', b, async open => {
+  const n = addBacklogRows();
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  await page.waitForFunction(k => document.querySelectorAll('#boardMode .row[data-col="backlog"]').length === k, n);
+  await page.locator('#boardMode .gl[data-col="backlog"] .box').evaluate(x => { x.scrollTop = x.scrollHeight; });
+  const last = rowsIn(read(env.tasks()), 'Backlog')[n - 1];
+  const link = page.locator(`#boardMode .card .mv[data-menu="backlog:${n - 1}"]`);
+  await link.click();
+  await menuOpen(page);
+  const [mTop, mBottom, mLeft, mRight, lTop, w, h] = await page.evaluate(k => {
+    const m = document.querySelector('#cardMenu')!.getBoundingClientRect(), l = document.querySelector(`#boardMode .card .mv[data-menu="backlog:${k}"]`)!.getBoundingClientRect();
+    return [m.top, m.bottom, m.left, m.right, l.top, innerWidth, innerHeight];
+  }, n - 1);
+  expect(mBottom).toBeLessThanOrEqual(lTop); // above the link: below it there is no room
+  expect(mTop).toBeGreaterThanOrEqual(0);
+  expect(mBottom).toBeLessThanOrEqual(h);
+  expect(mLeft).toBeGreaterThanOrEqual(0);
+  expect(mRight).toBeLessThanOrEqual(w);
+  expect(await menuLabels(page)).toEqual(['Move to Current Sprint', 'Move to top', 'Move up', 'Copy "Do it" prompt', 'Open details', 'Copy ID']);
+  await itemFocused(page, 0);
+  await page.keyboard.press('Enter');
+  await until(() => rowsIn(read(env.tasks()), 'Current Sprint').includes(last), 'the last Backlog row in Current Sprint');
+  await waitToast(page, new RegExp(`${idOf(last)} moved from ## Backlog to ## Current Sprint`));
+  // List view: the same link, the same menu, inside the window; Escape puts focus back on the card
+  await page.click('#tView [data-v="list"]');
+  await page.waitForFunction(() => document.querySelector('#boardMode')!.classList.contains('list'));
+  expect(await page.locator('#boardMode .gl[data-col="backlog"] .card .mv').count()).toBe(n - 1);
+  expect(await page.locator('#boardMode .gl[data-col="review"] .card .dots').count()).toBeGreaterThan(0);
+  await page.locator('#boardMode .card .mv[data-menu="backlog:1"]').click();
+  await menuOpen(page);
+  expect(await menuLabels(page)).toEqual(['Move to Current Sprint', 'Move to top', 'Move up', 'Move down', 'Copy "Do it" prompt', 'Open details', 'Copy ID']);
+  expect(await page.evaluate(() => { const m = document.querySelector('#cardMenu')!.getBoundingClientRect(); return m.top >= 0 && m.bottom <= innerHeight && m.left >= 0 && m.right <= innerWidth; })).toBe(true);
+  await page.keyboard.press('Escape');
+  await menuClosed(page);
+  await rowFocused(page, 'backlog', 1);
+});
+
+/** Presses on a card and starts a real drag; resolves once the page has marked the drag (just after dragstart). */
+async function hold(page: Page, col: string, i: number): Promise<void> {
+  await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== 'running')); // a glide from the move before has ended
+  const r = (await row(page, col, i).boundingBox())!;
+  await page.mouse.move(r.x + r.width / 2, r.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(r.x + r.width / 2 + 4, r.y + 14, { steps: 3 });
+  await page.waitForFunction(() => document.querySelector('#boardMode')!.classList.contains('dragging'));
+}
+/** Moves the held card to a point, then twice more by a pixel: the browser sends dragover as the pointer moves. */
+async function over(page: Page, x: number, y: number): Promise<void> {
+  for (const d of [0, 1, 2]) { await page.mouse.move(x + d, y + d, d ? undefined : { steps: 4 }); await page.waitForTimeout(80); }
+}
+/** The lanes with the ring, and the line: its lane and its distance from the top of that lane's box. */
+const dragState = (page: Page) => page.evaluate(() => {
+  const l = document.querySelector('#boardMode .dline');
+  return {
+    ring: Array.from(document.querySelectorAll('#boardMode .gl.drop')).map(g => (g as HTMLElement).dataset.col),
+    line: l ? { col: (l.closest('.gl') as HTMLElement).dataset.col, top: Math.round(l.getBoundingClientRect().top - l.parentElement!.getBoundingClientRect().top), y: l.getBoundingClientRect().top, hidden: l.getAttribute('aria-hidden') } : null,
+  };
+});
+/** What a finished or cancelled drag must not leave behind. */
+const leftBehind = async (page: Page) => {
+  await page.waitForFunction(() => !document.querySelector('.board.fly')); // the copy of a card that flew between lanes is removed when it lands
+  return page.locator('#boardMode .drag, #boardMode .drop, #boardMode.dragging, .dline, .board.fly, .flown').count();
+};
+const laneEl = (page: Page, col: string) => page.locator(`#boardMode .gl[data-col="${col}"]`);
+const mid = async (page: Page, sel: string) => { const r = (await page.locator(sel).boundingBox())!; return [r.x + r.width / 2, r.y + r.height / 2, r.y, r.y + r.height] as const; };
+
+browserTest('a drag rings only a lane the card may move to, starting with its own, stretches the lanes, and a cancelled drag leaves nothing and moves nothing', b, async open => {
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  const before = read(env.tasks());
+  const heights = () => page.$$eval('#boardMode .gl[data-col]:not(.fold)', els => els.map(e => Math.round(e.getBoundingClientRect().height)));
+  const rest = await heights();
+  const board = Math.round((await page.locator('#boardMode').boundingBox())!.height);
+  expect(Math.min(...rest)).toBeLessThan(board); // a lane is only as tall as its cards (REQ-002.H.48)
+  await hold(page, 'backlog', 0);
+  expect((await dragState(page)).ring).toEqual(['backlog']); // its own lane first
+  expect(await heights()).toEqual(rest.map(() => board)); // every lane as tall as the board for the drag
+  expect(await row(page, 'backlog', 0).evaluate(e => getComputedStyle(e).opacity)).toBe('0.4');
+  const sprint = await mid(page, '#boardMode .gl[data-col="currentSprint"]');
+  await over(page, sprint[0], sprint[3] - 30);
+  let s = await dragState(page);
+  expect(s.ring).toEqual(['currentSprint']);
+  expect(s.line!.col).toBe('currentSprint');
+  expect(s.line!.hidden).toBe('true');
+  // the ring is drawn inside the lane's edge: 2px in the focus colour, nothing moved
+  expect(await laneEl(page, 'currentSprint').evaluate(e => { const r = getComputedStyle(e, '::after'); return [r.borderTopWidth, r.borderTopStyle, r.position, r.pointerEvents, getComputedStyle(e).backgroundColor !== 'rgba(0, 0, 0, 0)']; })).toEqual(['2px', 'solid', 'absolute', 'none', true]);
+  const review = await mid(page, '#boardMode .gl[data-col="review"]');
+  await over(page, review[0], review[1]);
+  expect(await dragState(page)).toEqual({ ring: [], line: null }); // Backlog rows do not move to Review
+  const done = await mid(page, '#boardMode .gl[data-col="completed"]');
+  await over(page, done[0], done[1]);
+  expect(await dragState(page)).toEqual({ ring: [], line: null });
+  await waitToast(page, /Nothing moves to Completed from here/);
+  await over(page, sprint[0], sprint[1]);
+  expect((await dragState(page)).ring).toEqual(['currentSprint']);
+  await page.keyboard.press('Escape'); // cancelled
+  await page.mouse.up();
+  await page.waitForFunction(() => !document.querySelector('#boardMode')!.classList.contains('dragging'));
+  expect(await leftBehind(page)).toBe(0);
+  expect(await heights()).toEqual(rest);
+  expect(read(env.tasks())).toBe(before);
+});
+
+browserTest('the line shows where the card lands and the file agrees: on the header first, between two cards, in its own place nothing, below the last card last, and in an empty lane', b, async open => {
+  const lines = read(env.tasks()).split('\n'); // an empty Current Sprint, and three known rows first in Backlog
+  writeFileSync(env.tasks(), lines.filter(l => !rowsIn(lines.join('\n'), 'Current Sprint').includes(l)).join('\n'));
+  addRows('Backlog', '| BL-951 |  |  | Drag row one |', '| BL-952 |  |  | Drag row two |', '| BL-953 |  |  | Drag row three |');
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  const ids = () => rowsIn(read(env.tasks()), 'Backlog').map(idOf);
+  const total = ids().length;
+  const moves: string[] = [];
+  page.on('request', r => { if (r.url().includes('/api/tasks/move')) moves.push(r.postData() || ''); });
+  const card = (i: number) => mid(page, `#boardMode .card:has(.row[data-col="backlog"][data-i="${i}"])`);
+  const boxTop = async (col: string) => (await page.locator(`#boardMode .gl[data-col="${col}"] .box`).boundingBox())!.y;
+  // on the lane's header: first (it landed last before BL-227)
+  await hold(page, 'backlog', 2);
+  const head = await mid(page, '#boardMode .gl[data-col="backlog"] .gh');
+  await over(page, head[0], head[1]);
+  let s = await dragState(page);
+  expect(s.ring).toEqual(['backlog']);
+  expect(s.line!.top).toBe(0);
+  await page.mouse.up();
+  await until(() => ids().slice(0, 3).join() === 'BL-953,BL-951,BL-952', 'BL-953 first in Backlog');
+  await rowFocused(page, 'backlog', 0);
+  expect(await leftBehind(page)).toBe(0);
+  // between two cards: just under the middle of the second card, so after it
+  await hold(page, 'backlog', 0);
+  const [c1, c2] = [await card(1), await card(2)];
+  await over(page, c1[0], c1[1] + 4);
+  s = await dragState(page);
+  expect(s.line!.y).toBeGreaterThanOrEqual(c1[3] - 1); // in the gap between the second and the third card
+  expect(s.line!.y + 3).toBeLessThanOrEqual(c2[2] + 1);
+  await page.mouse.up();
+  await until(() => ids().slice(0, 3).join() === 'BL-951,BL-953,BL-952', 'BL-953 second in Backlog');
+  await rowFocused(page, 'backlog', 1);
+  // in its own place: nothing is sent and nothing changes
+  const sent = moves.length, file = read(env.tasks());
+  await hold(page, 'backlog', 1);
+  const own = await card(1);
+  await over(page, own[0], own[3] - 6);
+  expect((await dragState(page)).line!.y).toBeLessThan(own[2]); // the line is in the gap above it, where it already is
+  await page.mouse.up();
+  await page.waitForFunction(() => !document.querySelector('#boardMode')!.classList.contains('dragging'));
+  await page.waitForTimeout(300);
+  expect(moves.length).toBe(sent);
+  expect(read(env.tasks())).toBe(file);
+  expect(await page.locator('#busyVeil.open').count()).toBe(0);
+  expect(await leftBehind(page)).toBe(0);
+  // below the last card, in the stretched lane: last
+  await hold(page, 'backlog', 0);
+  const lane = await mid(page, '#boardMode .gl[data-col="backlog"]');
+  const lastCard = await card(total - 1);
+  expect(lane[3]).toBeGreaterThan(lastCard[3] + 12); // the stretched lane reaches below its last card
+  await over(page, lane[0], lastCard[3] + 6); // in the lane, under its last card (and above the toast of the move before)
+  expect((await dragState(page)).line!.y).toBeGreaterThanOrEqual(lastCard[3] - 4); // at the end of a full lane the line sits on the last card's lower edge
+  await page.mouse.up();
+  await until(() => ids()[total - 1] === 'BL-951', 'BL-951 last in Backlog');
+  await rowFocused(page, 'backlog', total - 1);
+  // an empty lane: the line at its top, the card its only row
+  await hold(page, 'backlog', 0);
+  const empty = await mid(page, '#boardMode .gl[data-col="currentSprint"]');
+  await over(page, empty[0], empty[2] + 200); // anywhere in the lane, well under its header
+  s = await dragState(page);
+  expect(s.ring).toEqual(['currentSprint']);
+  expect(Math.abs(s.line!.y - await boxTop('currentSprint'))).toBeLessThanOrEqual(1);
+  await page.mouse.up();
+  await until(() => rowsIn(read(env.tasks()), 'Current Sprint').map(idOf).join() === 'BL-953', 'BL-953 alone in Current Sprint');
+  expect(moves.map(m => JSON.parse(m).toIndex)).toEqual([0, 1, total - 1, 0]);
+  expect(await leftBehind(page)).toBe(0);
+});
+
+browserTest('a Review card dragged to Current Sprint shows the line at the top wherever the pointer is, and lands first', b, async open => {
+  addRows('Current Sprint', '| CS-951 |  |  | Sprint row one |', '| CS-952 |  |  | Sprint row two |');
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  const id = idOf(rowsIn(read(env.tasks()), 'Review')[0]);
+  await hold(page, 'review', 0);
+  const lane = await mid(page, '#boardMode .gl[data-col="currentSprint"]');
+  await over(page, lane[0], lane[3] - 12); // far below the last card
+  const s = await dragState(page);
+  expect(s.ring).toEqual(['currentSprint']);
+  expect(s.line).toMatchObject({ col: 'currentSprint', top: 0 });
+  await page.mouse.up();
+  await until(() => idOf(rowsIn(read(env.tasks()), 'Current Sprint')[0]) === id, 'the Review row first in Current Sprint');
+  expect(await leftBehind(page)).toBe(0);
+});
+
+browserTest('a tasks.md change while a card is held waits for the drag to end, and the drop then moves nothing and says why', b, async open => {
+  const { page } = await open(srv, '#board');
+  await waitView(page, 'v-board');
+  const held = idOf(rowsIn(read(env.tasks()), 'Backlog')[0]);
+  await hold(page, 'backlog', 0);
+  const lane = await mid(page, '#boardMode .gl[data-col="currentSprint"]');
+  await over(page, lane[0], lane[1]);
+  addRows('Backlog', '| BL-960 |  |  | Written by an agent while the card is held |'); // index 0 now names another row
+  const changed = read(env.tasks());
+  await page.waitForTimeout(1200); // several polls: the reload is held, so the board is the one the drag started on
+  expect(await page.evaluate(() => document.documentElement.dataset.rev || '0')).toBe('0');
+  expect(await shownIds(page, 'backlog')).not.toContain('BL-960');
+  expect((await dragState(page)).ring).toEqual(['currentSprint']);
+  await page.mouse.up();
+  await waitToast(page, /planning\/tasks\.md changed on disk since this page loaded\. The move was not made\./); // the server's refusal: the request carried the hash the drag started on
+  await page.waitForFunction(() => document.querySelector('#boardMode .row[data-col="backlog"] .id')?.textContent === 'BL-960'); // the board now shows the file
+  expect((await shownIds(page, 'backlog')).slice(0, 2)).toEqual(['BL-960', held]);
+  expect(read(env.tasks())).toBe(changed); // neither the held card nor the one now at its index moved
+  expect(await leftBehind(page)).toBe(0);
+  // a change to another file does not stop the drop
+  await page.waitForTimeout(400);
+  await hold(page, 'backlog', 0);
+  await over(page, lane[0], lane[1]);
+  append('development/context.md', '\nA line an agent wrote.\n');
+  await page.waitForTimeout(800);
+  await page.mouse.up();
+  await page.locator('#busyVeil.open #busyGo').click(); // BL-127: the page saw .specs/ change, so it asks first
+  await until(() => rowsIn(read(env.tasks()), 'Current Sprint').map(idOf).includes('BL-960'), 'BL-960 in Current Sprint');
+  // a redraw of the board under a held card ends the drag, so later changes still reload
+  await hold(page, 'backlog', 0);
+  await page.fill('#tFilter', 'Fixture'); // the filter redraws the board
+  await page.waitForFunction(() => !document.querySelector('#boardMode')!.classList.contains('dragging'));
+  await page.mouse.up();
+  expect(await leftBehind(page)).toBe(0);
+  const rev = await page.evaluate(() => document.documentElement.dataset.rev);
+  addRows('Backlog', '| BL-961 |  |  | Fixture row written after the drag |');
+  await page.waitForFunction(r => document.documentElement.dataset.rev !== r, rev);
+  expect(await shownIds(page, 'backlog')).toContain('BL-961');
+}, [/status of 409/]);
+
+browserTest('a saved move glides: within a lane the cards slide, between lanes a copy flies and is removed; nothing glides on load, while filtering, on the List switch or with reduced motion', b, async open => {
+  const { page } = await open(srv, '#board');
+  await page.addInitScript(() => {
+    const w = window as unknown as { __an: number }, o = Element.prototype.animate;
+    w.__an = 0;
+    Element.prototype.animate = function (this: Element, ...a: Parameters<Element['animate']>) { w.__an++; return o.apply(this, a); };
+  });
+  await page.reload();
+  await waitView(page, 'v-board');
+  await page.waitForSelector('#boardMode .row');
+  const an = () => page.evaluate(() => (window as unknown as { __an: number }).__an);
+  expect(await an()).toBe(0); // first load
+  await page.fill('#tFilter', 'Fixture');
+  await page.fill('#tFilter', '');
+  await page.click('#tView [data-v="list"]');
+  await page.click('#tView [data-v="board"]');
+  expect(await an()).toBe(0);
+  const first = idOf(rowsIn(read(env.tasks()), 'Backlog')[0]);
+  await row(page, 'backlog', 0).focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await waitToast(page, new RegExp(`${first} moved within ## Backlog`));
+  expect(await an()).toBe(2); // the two cards that changed places
+  await rowFocused(page, 'backlog', 1);
+  await page.keyboard.press('Alt+ArrowRight');
+  await waitToast(page, new RegExp(`${first} moved from ## Backlog to ## Current Sprint`));
+  expect(await page.locator('.board.fly[aria-hidden="true"] .card').count()).toBe(1); // the copy above the board, hidden from screen readers
+  expect(await page.locator('.board.fly').evaluate(e => getComputedStyle(e).pointerEvents)).toBe('none');
+  await page.waitForFunction(() => !document.querySelector('.board.fly, .flown'));
+  await page.waitForFunction(i => document.activeElement?.matches(`#boardMode .row[data-col="currentSprint"][data-i="${i}"]`) ?? false, rowsIn(read(env.tasks()), 'Current Sprint').length - 1);
+  // reduced motion: the move is made, nothing is animated
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const n = await an();
+  await page.keyboard.press('Alt+ArrowUp');
+  await waitToast(page, new RegExp(`${first} moved within ## Current Sprint`));
+  await page.keyboard.press('Alt+ArrowLeft');
+  await waitToast(page, new RegExp(`${first} moved from ## Current Sprint to ## Backlog`));
+  expect(await an()).toBe(n);
+  expect(await page.locator('.board.fly').count()).toBe(0);
+  // the ring and the line stay with reduced motion
+  await hold(page, 'backlog', 0);
+  const c = await mid(page, '#boardMode .card:has(.row[data-col="backlog"][data-i="1"])');
+  await over(page, c[0], c[1] + 4);
+  const s = await dragState(page);
+  expect(s.ring).toEqual(['backlog']);
+  expect(s.line!.col).toBe('backlog');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+});
+
+for (const light of [false, true]) {
+  browserTest(`New task, the Move menu and a drag at 420px, ${light ? 'light' : 'dark'}: the dialog idle and with a refusal, the open menu, a drag in progress, with no sideways scroll`, b, async open => {
+    addRows('Backlog', '| BL-971 | feat | P1 | A card with chips at a narrow width |');
+    const { page } = await open(srv, '#board', { width: 420, light });
+    await waitView(page, 'v-board');
+    const inWindow = (sel: string) => page.locator(sel).evaluate(e => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; });
+    expect(await inWindow('#newTask')).toBe(true);
+    expect(await noSideScroll(page)).toBe(true);
+    await page.click('#newTask');
+    await page.waitForFunction(() => document.activeElement?.id === 'taskIn');
+    expect(await noSideScroll(page)).toBe(true);
+    expect(await inWindow('#taskFields')).toBe(true);
+    expect(await page.locator('#ntPri-P2').evaluate(e => e.getBoundingClientRect().height)).toBeGreaterThanOrEqual(40);
+    await page.fill('#taskIn', 'a | b');
+    await page.click('#taskGo');
+    await page.locator('#taskErr').waitFor({ state: 'visible' }); // the server's refusal, the text kept
+    expect(await page.inputValue('#taskIn')).toBe('a | b');
+    expect(await noSideScroll(page)).toBe(true);
+    expect(await inWindow('#taskErr')).toBe(true);
+    await page.click('#taskCancel');
+    // the Move link: 40px to touch, clear of the chips, its menu inside the window
+    const link = '#boardMode .card .mv[data-menu="backlog:0"]';
+    expect(await page.locator(link).evaluate(e => e.getBoundingClientRect().height)).toBeGreaterThanOrEqual(40);
+    expect(await page.locator(link).evaluate(e => { const l = e.getBoundingClientRect(); return Array.from(e.parentElement!.querySelectorAll('.chip')).every(c => c.getBoundingClientRect().right <= l.left); })).toBe(true);
+    await page.click(link);
+    await menuOpen(page);
+    expect(await inWindow('#cardMenu')).toBe(true);
+    expect(await noSideScroll(page)).toBe(true);
+    await page.keyboard.press('Escape');
+    await menuClosed(page);
+    // a drag in progress: the ring and the line, nothing wider than the window
+    await hold(page, 'backlog', 0);
+    const c = await mid(page, '#boardMode .card:has(.row[data-col="backlog"][data-i="1"])');
+    await over(page, c[0], c[1] + 4);
+    const s = await dragState(page);
+    expect(s.ring).toEqual(['backlog']);
+    expect(s.line!.col).toBe('backlog');
+    expect(await inWindow('.dline')).toBe(true);
+    expect(await noSideScroll(page)).toBe(true);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await page.waitForFunction(() => !document.querySelector('#boardMode')!.classList.contains('dragging'));
+    expect(await leftBehind(page)).toBe(0);
+  }, [/422 \(Unprocessable Entity\)/]);
+}

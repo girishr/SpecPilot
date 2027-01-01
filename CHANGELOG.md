@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **One `New task` button on the Tasks page** (BL-225): a yellow `New task` button at the top opens the dialog, which now picks the lane, the type and the priority with rows of buttons and opens on Backlog, Feature and P2. It replaces the `+ Add` buttons in the Backlog and Current Sprint headers.
+- **A `Move` link on Backlog and Current Sprint cards** (BL-226): it opens the card's menu in place of `⋯`. The menu reads `Move to <Lane>`, `Move to top`, `Move up`, `Move down`, then `Copy "Do it" prompt` (a sentence to paste to your agent), `Open details` and `Copy ID`, with roomier rows on every lane. `<Lane>, top` is gone: move the card, then `Move to top`.
+- **Drag and drop shows where the card will land** (BL-227): the lane is ringed, a line marks the exact place, and the drop lands there. A drop on a lane's header now lands first, not last. A saved move glides into place, by drag, menu, keyboard, Send back, Undo or your agent's edit (not with reduced motion). If `tasks.md` changes while you hold a card, nothing moves and the page says why.
+
+### Removed
+
+- **The `+ Add` buttons in the lane headers** (BL-225): use `New task` at the top of the Tasks page.
+
+### Added
+
+- **Linked items in a task's details** (BL-223): the `specpilot serve` details panel lists what a task is linked to, in groups (Requirements, Decisions, Milestones, Tests, Threats, Components, Tasks). Two items are linked only when the text of one names the exact ID of the other in your `.specs/` files, so `BL-21` never matches `BL-211` and nothing is guessed from wording. A task opens in the panel; any other item opens its page, scrolled to it.
+- **Filter and List view on the Tasks page** (BL-222): filter tasks by ID or description, or by `P1`, `Features`, `Bugs` or `Chores`; lane headers read `3 of 12` while a filter is on. `Board` / `List` shows the same cards as lanes or as one full-width row per task, and the choice is remembered per browser. List view returns after its removal in 2.17.0, now as a layout of the same board. Keyboard moves and drags land where you see them with a filter on.
+- **ID blocks, lane colours and a review badge** (BL-221): each task card shows its ID as a block in its lane's colour (`BL` over `014`), and the left menu's Tasks row shows a yellow `<n> to review` badge while Review rows wait for you.
+
 ## [2.22.0] - 2026-11-28
 
 ### Added
